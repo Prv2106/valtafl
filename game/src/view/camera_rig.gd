@@ -1,0 +1,71 @@
+class_name CameraRig
+extends Node3D
+## Orbit camera: a pivot at the origin with a Camera3D child.
+## Right-drag orbits, the wheel zooms. flip() turns the view 180 degrees.
+
+signal flip_finished
+
+const MIN_PITCH: float = deg_to_rad(25.0)
+const MAX_PITCH: float = deg_to_rad(75.0)
+const MIN_DISTANCE: float = 7.0
+const MAX_DISTANCE: float = 16.0
+const ORBIT_SPEED: float = 0.006
+const ZOOM_STEP: float = 0.6
+const FLIP_TIME: float = 0.6
+
+var yaw: float = 0.0 # 0 = White's side (+Z)
+var pitch: float = deg_to_rad(52.0)
+var distance: float = 11.5
+var camera: Camera3D
+
+var _dragging: bool = false
+
+
+func _ready() -> void:
+	camera = Camera3D.new()
+	camera.fov = 40.0
+	add_child(camera)
+	_apply()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		var mb: InputEventMouseButton = event
+		if mb.button_index == MOUSE_BUTTON_RIGHT:
+			_dragging = mb.pressed
+		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+			zoom(-ZOOM_STEP)
+		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			zoom(ZOOM_STEP)
+	elif event is InputEventMouseMotion and _dragging:
+		var motion: InputEventMouseMotion = event
+		orbit(-motion.relative.x * ORBIT_SPEED, motion.relative.y * ORBIT_SPEED)
+
+
+func orbit(delta_yaw: float, delta_pitch: float) -> void:
+	yaw += delta_yaw
+	pitch = clampf(pitch + delta_pitch, MIN_PITCH, MAX_PITCH)
+	_apply()
+
+
+func zoom(delta: float) -> void:
+	distance = clampf(distance + delta, MIN_DISTANCE, MAX_DISTANCE)
+	_apply()
+
+
+## Turns the view to the other side of the board, keeping pitch and distance.
+func flip() -> void:
+	var tween: Tween = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tween.tween_method(_set_yaw, yaw, yaw + PI, FLIP_TIME)
+	tween.finished.connect(func() -> void: flip_finished.emit())
+
+
+func _set_yaw(value: float) -> void:
+	yaw = value
+	_apply()
+
+
+func _apply() -> void:
+	rotation = Vector3(-pitch, yaw, 0.0)
+	if camera != null:
+		camera.position = Vector3(0.0, 0.0, distance)
