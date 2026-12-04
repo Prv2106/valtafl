@@ -28,7 +28,7 @@ description: Rules and invariants for Valtafl's headless chess core (game/src/co
 ## Game-end rules
 
 - **Checkmate**: in check and no legal moves. **Stalemate**: not in check and no legal moves.
-- **50-move rule**: halfmove clock ≥ 100 (claimable). **75-move rule**: ≥ 150 (automatic).
+- **50-move rule**: halfmove clock ≥ 100. Valtafl applies it, and threefold repetition, automatically: in pass-and-play nobody is there to claim the draw.
 - **Threefold repetition**: the same placement, side to move, castling rights and *legal* en passant possibility, three times. Key positions by a hash or FEN with the clocks stripped.
 - **Insufficient material**: K vs K, K+B vs K, K+N vs K, and K+B vs K+B with both bishops on the same square color.
 
