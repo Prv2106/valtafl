@@ -1,0 +1,57 @@
+<p align="center">
+  <img src="game/assets/branding/logo.png" alt="Valtafl logo" width="240">
+</p>
+
+<h1 align="center">Valtafl</h1>
+
+<p align="center">
+  A tactile, offline-first 3D chess game featuring Nordic-inspired totemic pieces, local pass-and-play with dynamic POV rotation, and an integrated Stockfish engine.
+</p>
+
+---
+
+## Features
+
+- **Offline-first 3D chess.** No accounts, no servers. Everything runs locally.
+- **Nordic totemic pieces.** The board and pieces are built procedurally in code, styled after carved Norse totems.
+- **Pass & Play with 180° POV flip.** In local two-player games the camera turns to face whoever moves next.
+- **Toggleable move highlights.** Legal destinations, captures and the last move can be shown or hidden.
+- **2-move rewind.** Take back the last full move (one ply per side).
+- **Replays in PGN and JSON.** Export a game as standard PGN, or as JSON for exact in-game replay.
+- **Stockfish opponent.** Play against a bundled Stockfish binary over UCI, with adjustable strength.
+
+## Stack
+
+| Layer | Technology |
+|-------|------------|
+| Engine | [Godot 4](https://godotengine.org/), statically typed GDScript |
+| Chess AI | [Stockfish](https://stockfishchess.org/) via UCI (bundled in `bin/`) |
+| Tests | [GUT](https://github.com/bitwes/Gut) (Godot Unit Test) |
+| Targets | macOS (arm64), Windows (x64) |
+
+## Layout
+
+```
+game/
+  assets/       branding, models
+  src/core/     headless chess rules (no Node or scene dependencies)
+  src/view/     3D board, pieces, camera, input
+  src/ui/       menus and HUD
+  tests/        GUT unit tests
+bin/            Stockfish binaries (not committed)
+```
+
+## Development
+
+```bash
+make check      # static checks / parse all scripts
+make test       # run GUT tests headless
+make run        # launch the game
+make export-mac # build the macOS app
+make export-win # build the Windows exe
+```
+
+Requires `godot` (4.x) on `PATH` and the Stockfish binaries in `bin/`:
+`bin/stockfish-macos-arm64` and `bin/stockfish-windows-x64.exe`.
+
+See [PRD.md](PRD.md) for the roadmap and [AGENTS.md](AGENTS.md) for architecture rules.

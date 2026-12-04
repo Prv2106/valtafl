@@ -1,0 +1,24 @@
+# Godot 4
+.godot/
+.import/
+export_credentials.cfg
+*.translation
+mono_crash.*.json
+
+# Build output
+build/
+
+# Engine binaries (keep the folder)
+bin/*
+!bin/.gitkeep
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+Icon?
+
+# Claude Code local settings
+.claude/settings.local.json
+.claude/.cc-writes/
