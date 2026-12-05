@@ -46,6 +46,9 @@ func test_engine_turn_blocks_input_and_plays() -> void:
 	view.rewind()
 	assert_eq(view.chess.to_fen(), ChessPosition.START_FEN, "rewind takes back both sides")
 	assert_eq(view.state, BoardView.State.IDLE)
+	view.forward()
+	assert_eq(view.chess.board[34], ChessPosition.PAWN | ChessPosition.BLACK, "redo brings back both sides")
+	assert_eq(view.state, BoardView.State.IDLE, "human to move, engine not asked again")
 
 
 func test_engine_starts_when_it_is_to_move() -> void:

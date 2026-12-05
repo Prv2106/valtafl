@@ -13,6 +13,9 @@ const FRAME_COLOR: Color = Color(0.2, 0.13, 0.09)
 const LABEL_COLOR: Color = Color(0.86, 0.72, 0.45)
 
 
+const LABEL_GROUP: StringName = &"board_labels"
+
+
 static func build() -> Node3D:
 	var root: Node3D = Node3D.new()
 	root.name = "Board"
@@ -69,9 +72,10 @@ static func _label(text: String, pos: Vector3) -> Label3D:
 	var label: Label3D = Label3D.new()
 	label.text = text
 	label.position = pos
-	label.rotation_degrees = Vector3(-90, 0, 0) # lie flat, readable from White's side
+	label.rotation_degrees = Vector3(-90, 0, 0) # lie flat, readable from White's side; rotation.y turns it for Black
 	label.font_size = 56
 	label.pixel_size = 0.004
 	label.modulate = LABEL_COLOR
 	label.outline_size = 0
+	label.add_to_group(LABEL_GROUP)
 	return label

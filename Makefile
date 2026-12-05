@@ -21,13 +21,23 @@ test: import
 run:
 	$(GODOT) --path $(PROJECT)
 
-export-mac:
-	mkdir -p $(BUILD)/mac
-	$(GODOT) --headless --path $(PROJECT) --export-release "macOS" ../$(BUILD)/mac/Valtafl.zip
+# Each build bundles its Stockfish binary beside the game executable (StockfishEngine.default_path).
+# The .app is assembled and ad-hoc signed in MAC_STAGE, outside iCloud Drive (iCloud tags files
+# with metadata codesign rejects), then zipped into build/mac.
+MAC_STAGE := /tmp/valtafl-mac-export
+export-mac: import
+	rm -rf $(BUILD)/mac $(MAC_STAGE) && mkdir -p $(BUILD)/mac $(MAC_STAGE)
+	$(GODOT) --headless --path $(PROJECT) --export-release "macOS" $(MAC_STAGE)/Valtafl.app
+	cp bin/macos/stockfish $(MAC_STAGE)/Valtafl.app/Contents/MacOS/
+	cp bin/macos/Copying.txt $(MAC_STAGE)/Valtafl.app/Contents/Resources/Stockfish-Copying.txt
+	xattr -cr $(MAC_STAGE)/Valtafl.app
+	codesign --force --deep --sign - $(MAC_STAGE)/Valtafl.app
+	ditto -c -k --keepParent $(MAC_STAGE)/Valtafl.app $(BUILD)/mac/Valtafl-macos.zip
 
-export-win:
-	mkdir -p $(BUILD)/win
+export-win: import
+	rm -rf $(BUILD)/win && mkdir -p $(BUILD)/win
 	$(GODOT) --headless --path $(PROJECT) --export-release "Windows Desktop" ../$(BUILD)/win/Valtafl.exe
+	cp bin/windows/stockfish.exe bin/windows/Copying.txt $(BUILD)/win/
 
 clean:
 	rm -rf $(BUILD) $(PROJECT)/.godot

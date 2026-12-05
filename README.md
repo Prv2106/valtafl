@@ -47,12 +47,13 @@ bin/            Stockfish binaries (not committed)
 make check      # static checks / parse all scripts
 make test       # run GUT tests headless
 make run        # launch the game
-make export-mac # build the macOS app
-make export-win # build the Windows exe
+make export-mac # build/mac/Valtafl-macos.zip: ad-hoc signed .app with Stockfish inside
+make export-win # build/win/: Valtafl.exe with stockfish.exe beside it
 ```
 
 Requires `godot` (4.x) on `PATH` and the Stockfish binaries in `bin/`:
 `bin/macos/stockfish` and `bin/windows/stockfish.exe` (from the [official releases](https://github.com/official-stockfish/Stockfish/releases)).
+Exports also need the Godot 4.7.2 export templates (Editor > Manage Export Templates).
 Without them the game still runs; only "vs AI" is disabled.
 
 See [PRD.md](PRD.md) for the roadmap and [AGENTS.md](AGENTS.md) for architecture rules.

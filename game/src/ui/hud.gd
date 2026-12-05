@@ -4,17 +4,18 @@ extends CanvasLayer
 
 signal new_game_pressed
 signal rewind_pressed
+signal forward_pressed
 signal save_pressed
 signal load_pressed
 signal flip_pressed
-signal opponent_pressed
+signal menu_pressed
 
 var _status: Label
 var _message: Label
 var _hints: Label
 var _flip_button: Button
 var _rewind_button: Button
-var _opponent_button: Button
+var _forward_button: Button
 var _highlights_on: bool = true
 
 
@@ -33,15 +34,16 @@ func _ready() -> void:
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(top)
 	_status = Label.new()
-	_status.add_theme_font_size_override("font_size", 26)
+	_status.add_theme_font_size_override("font_size", 32)
 	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(_status)
 	_add_button(top, "New (N)", new_game_pressed)
-	_rewind_button = _add_button(top, "Rewind (U)", rewind_pressed)
+	_rewind_button = _add_button(top, "Undo (U / Left)", rewind_pressed)
+	_forward_button = _add_button(top, "Redo (R / Right)", forward_pressed)
 	_add_button(top, "Save (S)", save_pressed)
 	_add_button(top, "Load (L)", load_pressed)
 	_flip_button = _add_button(top, "", flip_pressed)
-	_opponent_button = _add_button(top, "", opponent_pressed)
+	_add_button(top, "Menu (M)", menu_pressed)
 
 	_message = Label.new()
 	_message.modulate = Color(0.95, 0.85, 0.6)
@@ -54,13 +56,13 @@ func _ready() -> void:
 	_hints.modulate = Color(1, 1, 1, 0.6)
 	box.add_child(_hints)
 	show_flip(true)
-	show_opponent("Human")
 	show_highlights(true)
 
 
-func show_position(chess: ChessPosition) -> void:
+func show_position(chess: ChessPosition, can_redo: bool = false) -> void:
 	_status.text = status_text(chess)
 	_rewind_button.disabled = not chess.can_undo()
+	_forward_button.disabled = not can_redo
 
 
 static func status_text(chess: ChessPosition) -> String:
@@ -92,10 +94,6 @@ func show_flip(enabled: bool) -> void:
 	_flip_button.text = "POV flip: %s (F)" % ("on" if enabled else "off")
 
 
-func show_opponent(name: String) -> void:
-	_opponent_button.text = "Opponent: %s (E)" % name
-
-
 func show_highlights(enabled: bool) -> void:
 	_highlights_on = enabled
 	_hints.text = "Left-click: select / move    Right-drag: orbit    Wheel: zoom    H: highlights %s" \
@@ -106,6 +104,7 @@ func _add_button(parent: Control, text: String, pressed_signal: Signal) -> Butto
 	var button: Button = Button.new()
 	button.text = text
 	button.focus_mode = Control.FOCUS_NONE # keep keyboard shortcuts for the board
+	button.custom_minimum_size = Vector2(0, 48)
 	button.pressed.connect(func() -> void: pressed_signal.emit())
 	parent.add_child(button)
 	return button

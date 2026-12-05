@@ -29,7 +29,7 @@ func _ready() -> void:
 	row.add_theme_constant_override("separation", 8)
 	box.add_child(row)
 	_add_button(row, "New game", new_game_pressed)
-	_add_button(row, "Rewind", rewind_pressed)
+	_add_button(row, "Undo", rewind_pressed)
 	_add_button(row, "Save replay", save_pressed)
 	var close: Button = Button.new()
 	close.text = "View board"

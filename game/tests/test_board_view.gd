@@ -127,15 +127,25 @@ func test_pass_and_play_flip() -> void:
 	assert_eq(view.state, BoardView.State.IDLE, "flip off: no camera turn")
 
 
-func test_rewind_full_move() -> void:
+func test_rewind_one_ply_and_forward() -> void:
 	var view: BoardView = _view()
 	_play_clicks(view, [[12, 28], [52, 36], [6, 21]])
+	var after_nf3: String = view.chess.to_fen()
 	view.rewind()
-	assert_eq(view.chess.to_fen(), "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1", "Nf3 and e5 taken back")
-	assert_eq(view._last_move.to_uci(), "e2e4")
+	assert_eq(view.chess.move_history().size(), 2, "only Nf3 taken back")
+	assert_true(view.has_redo())
 	view.rewind()
-	assert_eq(view.chess.to_fen(), ChessPosition.START_FEN, "only one ply left to undo")
+	view.rewind()
+	assert_eq(view.chess.to_fen(), ChessPosition.START_FEN)
 	assert_false(view.can_rewind())
+	for i: int in 3:
+		view.forward()
+	assert_eq(view.chess.to_fen(), after_nf3, "redo replays the same plies")
+	assert_eq(view._last_move.to_uci(), "g1f3")
+	assert_false(view.can_forward())
+	view.rewind()
+	_play_clicks(view, [[1, 18]]) # Nc3 instead
+	assert_false(view.has_redo(), "a new move ends the redo line")
 
 
 func test_rewind_single_ply_flips_back() -> void:
@@ -153,7 +163,9 @@ func test_rewind_out_of_game_over() -> void:
 	assert_eq(view.state, BoardView.State.GAME_OVER)
 	view.rewind()
 	assert_eq(view.state, BoardView.State.IDLE)
-	assert_eq(view.chess.move_history().size(), 2)
+	assert_eq(view.chess.move_history().size(), 3)
+	view.forward()
+	assert_eq(view.state, BoardView.State.GAME_OVER, "redo the mate")
 
 
 func test_replay_steps_and_play_on() -> void:

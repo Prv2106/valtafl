@@ -10,6 +10,7 @@ signal highlights_toggled(enabled: bool)
 signal flip_requested ## the camera should turn to the side to move, then call flip_done()
 signal flip_toggled(enabled: bool)
 signal replay_changed(index: int, total: int)
+signal move_landed(move: ChessMove) ## a played move finished animating (for sound)
 signal engine_move_requested ## the engine should answer with apply_engine_move()
 
 enum State { IDLE, PIECE_SELECTED, PROMOTION_PICK, ANIMATING, ENGINE_THINKING, CAMERA_FLIPPING, GAME_OVER, REPLAY }
@@ -19,6 +20,7 @@ const _REWIND_STATES: Array[State] = [State.IDLE, State.PIECE_SELECTED, State.GA
 const LIFT_HEIGHT: float = 0.35
 const LIFT_TIME: float = 0.09
 const SLIDE_TIME: float = 0.3
+const SELECT_LIFT: float = 0.14
 
 const WHITE_COLOR: Color = Color(0.88, 0.82, 0.7) # bleached birch / bone
 const BLACK_COLOR: Color = Color(0.16, 0.12, 0.1) # charred oak
@@ -41,6 +43,7 @@ var engine_color: int = -1 ## side played by the engine; -1 = Pass & Play
 
 var _replay_moves: Array[ChessMove] = []
 var _replay_index: int = 0
+var _redo: Array[ChessMove] = [] ## undone plies, the next one to replay last
 
 var _pieces: Dictionary[int, MeshInstance3D] = {}
 var _selected: int = -1
@@ -87,10 +90,18 @@ func _unhandled_input(event: InputEvent) -> void:
 				toggle_flip()
 			KEY_U, KEY_BACKSPACE:
 				rewind()
+			KEY_R:
+				forward()
 			KEY_LEFT:
-				replay_step(-1)
+				if state == State.REPLAY:
+					replay_step(-1)
+				else:
+					rewind()
 			KEY_RIGHT:
-				replay_step(1)
+				if state == State.REPLAY:
+					replay_step(1)
+				else:
+					forward()
 			KEY_ESCAPE:
 				if state == State.PIECE_SELECTED:
 					_transition(State.IDLE)
@@ -103,6 +114,7 @@ func load_fen(fen: String) -> bool:
 	if not chess.load_fen(fen):
 		return false
 	_last_move = null
+	_redo.clear()
 	if state == State.REPLAY:
 		_replay_moves.clear()
 		replay_changed.emit(-1, 0)
@@ -149,14 +161,22 @@ func cancel_promotion() -> void:
 
 
 func toggle_highlights() -> void:
-	highlights_enabled = not highlights_enabled
+	set_highlights_enabled(not highlights_enabled)
+
+
+func set_highlights_enabled(on: bool) -> void:
+	highlights_enabled = on
 	_refresh_highlights()
 	highlights_toggled.emit(highlights_enabled)
 
 
-func toggle_flip() -> void:
-	flip_enabled = not flip_enabled
+func set_flip_enabled(on: bool) -> void:
+	flip_enabled = on
 	flip_toggled.emit(flip_enabled)
+
+
+func toggle_flip() -> void:
+	set_flip_enabled(not flip_enabled)
 
 
 ## Hands `color` to the engine (-1: none). Starts thinking at once if it is the engine's turn.
@@ -187,42 +207,79 @@ func can_rewind() -> bool:
 	return state in _REWIND_STATES and chess.can_undo()
 
 
-## Takes back the last full move (one ply per side), or the single ply if only one was played.
+func can_forward() -> bool:
+	return state in [State.IDLE, State.PIECE_SELECTED] and not _redo.is_empty()
+
+
+func has_redo() -> bool:
+	return not _redo.is_empty()
+
+
+## Takes back the last ply. Against the engine it goes back to the human's turn (its reply too).
+## Undone plies can be replayed with forward() until a new move is played.
 func rewind() -> void:
 	if not can_rewind():
 		return
 	var undone: Array[ChessMove] = []
-	for i: int in 2:
-		if chess.can_undo():
-			undone.append(chess.unmake_move())
+	var restored: PackedInt32Array = PackedInt32Array() ## squares whose captured piece comes back
+	while chess.can_undo() and (undone.is_empty() or chess.side == engine_color):
+		var move: ChessMove = chess.unmake_move()
+		undone.append(move)
+		_redo.append(move)
+		if move.is_capture():
+			restored.append(_captured_square(move, chess.side))
 	_last_move = _history_tail()
+	_animate_plies(undone, false, restored)
+
+
+## Replays the last undone ply (against the engine, up to the human's turn again).
+func forward() -> void:
+	if not can_forward():
+		return
+	var done: Array[ChessMove] = []
+	while not _redo.is_empty() and (done.is_empty() or chess.side == engine_color):
+		var move: ChessMove = _redo.pop_back()
+		chess.make_move(move)
+		done.append(move)
+	_last_move = _history_tail()
+	_animate_plies(done, true, PackedInt32Array())
+
+
+## Slides the movers of `moves` (in order) to their new squares, then rebuilds the pieces.
+## Backward slides go to_sq -> from_sq and `restored` captures grow back; forward victims shrink.
+func _animate_plies(moves: Array[ChessMove], forward_dir: bool, restored: PackedInt32Array) -> void:
 	if not animate:
-		_finish_rewind(undone.size())
+		_finish_rewind(moves.size(), restored)
 		return
 	_transition(State.ANIMATING)
-	# Slide each undone mover back, newest first. Captured pieces reappear at the end.
 	var nodes: Dictionary[int, MeshInstance3D] = _pieces.duplicate()
 	var tween: Tween = create_tween()
 	var scheduled: int = 0
-	for move: ChessMove in undone:
-		var node: MeshInstance3D = nodes.get(move.to_sq)
+	for move: ChessMove in moves:
+		var src: int = move.from_sq if forward_dir else move.to_sq
+		var dst: int = move.to_sq if forward_dir else move.from_sq
+		var node: MeshInstance3D = nodes.get(src)
 		if node == null:
 			continue
-		nodes.erase(move.to_sq)
-		nodes[move.from_sq] = node
-		tween.tween_property(node, "position", BoardGeometry.square_to_world(move.from_sq), SLIDE_TIME) \
+		var victim: MeshInstance3D = nodes.get(dst) if forward_dir else null
+		nodes.erase(src)
+		nodes[dst] = node
+		tween.tween_property(node, "position", BoardGeometry.square_to_world(dst), SLIDE_TIME) \
 				.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		if victim != null:
+			tween.parallel().tween_property(victim, "scale", Vector3.ONE * 0.01, SLIDE_TIME).set_ease(Tween.EASE_IN)
 		scheduled += 1
 	if scheduled == 0:
 		tween.kill()
-		_finish_rewind(undone.size())
+		_finish_rewind(moves.size(), restored)
 		return
-	tween.finished.connect(_finish_rewind.bind(undone.size()))
+	tween.finished.connect(_finish_rewind.bind(moves.size(), restored))
 
 
 ## Shows `game` from its start position; step with replay_step(), leave with exit_replay().
 func start_replay(game: ChessPosition) -> void:
 	_replay_moves = game.move_history()
+	_redo.clear()
 	chess.load_fen(game.start_fen)
 	_replay_index = 0
 	_last_move = null
@@ -304,19 +361,17 @@ func _try_select(sq: int) -> bool:
 
 func _commit(move: ChessMove) -> void:
 	var mover: MeshInstance3D = _pieces.get(move.from_sq)
-	var captured_sq: int = move.to_sq
-	if (move.flags & ChessMove.EN_PASSANT) != 0:
-		captured_sq = move.to_sq - 8 if chess.side == ChessPosition.WHITE else move.to_sq + 8
-	var victim: MeshInstance3D = _pieces.get(captured_sq) if move.is_capture() else null
+	var victim: MeshInstance3D = _pieces.get(_captured_square(move, chess.side)) if move.is_capture() else null
 	if not chess.play(move):
 		_transition(State.IDLE)
 		return
+	_redo.clear() # a new move ends the redo line
 	_last_move = move
 	if not animate or mover == null:
 		_on_move_finished()
 		return
 	_transition(State.ANIMATING)
-	# shortcut: the castling rook and promotion swap snap into place at the end; animate them in the polish slice.
+	# shortcut: a promotion swaps the pawn for the new piece when it lands; no morph animation.
 	var target: Vector3 = BoardGeometry.square_to_world(move.to_sq)
 	var tween: Tween = create_tween()
 	tween.tween_property(mover, "position:y", LIFT_HEIGHT, LIFT_TIME).set_ease(Tween.EASE_OUT)
@@ -324,6 +379,12 @@ func _commit(move: ChessMove) -> void:
 			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	if victim != null:
 		tween.parallel().tween_property(victim, "scale", Vector3.ONE * 0.01, SLIDE_TIME).set_ease(Tween.EASE_IN)
+	if (move.flags & ChessMove.CASTLE) != 0:
+		var kingside: bool = move.to_sq % 8 == 6
+		var rook: MeshInstance3D = _pieces.get(move.to_sq + 1 if kingside else move.to_sq - 2)
+		if rook != null:
+			tween.parallel().tween_property(rook, "position", BoardGeometry.square_to_world(move.to_sq - 1 if kingside else move.to_sq + 1), SLIDE_TIME) \
+					.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	tween.tween_property(mover, "position:y", 0.0, LIFT_TIME).set_ease(Tween.EASE_IN)
 	tween.finished.connect(_on_move_finished)
 
@@ -331,13 +392,27 @@ func _commit(move: ChessMove) -> void:
 func _on_move_finished() -> void:
 	_sync_pieces()
 	position_changed.emit(chess)
+	move_landed.emit(_last_move)
 	_after_plies(1)
 
 
-func _finish_rewind(plies: int) -> void:
+func _finish_rewind(plies: int, restored: PackedInt32Array = PackedInt32Array()) -> void:
 	_sync_pieces()
+	if animate:
+		for sq: int in restored:
+			var node: MeshInstance3D = _pieces.get(sq)
+			if node != null:
+				node.scale = Vector3.ONE * 0.01
+				create_tween().tween_property(node, "scale", Vector3.ONE, SLIDE_TIME).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	position_changed.emit(chess)
 	_after_plies(plies)
+
+
+## Where `move`'s victim stood; `mover` is the side that played it (en passant takes behind the target).
+static func _captured_square(move: ChessMove, mover: int) -> int:
+	if (move.flags & ChessMove.EN_PASSANT) == 0:
+		return move.to_sq
+	return move.to_sq - 8 if mover == ChessPosition.WHITE else move.to_sq + 8
 
 
 ## An odd number of plies hands the board to the other player: flip the view if enabled.
@@ -378,6 +453,15 @@ func _sync_pieces() -> void:
 func _refresh_highlights() -> void:
 	if _highlights_root == null:
 		return
+	if state in [State.IDLE, State.PIECE_SELECTED, State.PROMOTION_PICK]:
+		for sq: int in _pieces:
+			var node: MeshInstance3D = _pieces[sq]
+			var y: float = SELECT_LIFT if sq == _selected else 0.0
+			if not is_equal_approx(node.position.y, y):
+				if animate:
+					create_tween().tween_property(node, "position:y", y, LIFT_TIME).set_ease(Tween.EASE_OUT)
+				else:
+					node.position.y = y
 	var squares: PackedInt32Array = PackedInt32Array()
 	var kinds: Array[String] = []
 	if _selected >= 0:

@@ -1,17 +1,22 @@
 extends Node3D
-## Composition root: builds the environment and wires the view, camera and UI together.
+## Composition root: builds the environment and wires the view, camera, sound and UI together.
 
 var _rig: CameraRig
 var _board: BoardView
 var _hud: Hud
 var _game_over: GameOverPanel
+var _menu: SettingsPanel
+var _sfx: Sfx
 var _file_dialog: FileDialog
 var _engine: StockfishEngine
 var _engine_ok: bool = false
-var _opponent: int = -1 ## -1 = human (Pass & Play), else a StockfishEngine.Difficulty
+var _settings: SettingsStore
+var _labels_flipped: bool = false
+var _game_started: bool = false ## the engine waits for the first New game
 
 
 func _ready() -> void:
+	_settings = SettingsStore.load_from()
 	_build_environment()
 	_rig = CameraRig.new()
 	add_child(_rig)
@@ -23,20 +28,28 @@ func _ready() -> void:
 	add_child(picker)
 	_game_over = GameOverPanel.new()
 	add_child(_game_over)
+	_menu = SettingsPanel.new()
+	add_child(_menu)
+	_sfx = Sfx.new()
+	add_child(_sfx)
 	_build_file_dialog()
 	_engine = StockfishEngine.new()
 	add_child(_engine)
 	_engine_ok = _engine.start()
+	if not _engine_ok:
+		_settings.opponent = -1
 
-	_board.position_changed.connect(_hud.show_position)
+	_board.position_changed.connect(func(chess: ChessPosition) -> void: _hud.show_position(chess, _board.has_redo()))
 	_board.highlights_toggled.connect(_hud.show_highlights)
 	_board.flip_toggled.connect(_hud.show_flip)
 	_board.replay_changed.connect(_hud.show_replay)
 	_board.state_changed.connect(_on_board_state)
+	_board.move_landed.connect(_on_move_landed)
 	_board.promotion_requested.connect(func(_color: int) -> void: picker.open())
 	_board.flip_requested.connect(func() -> void: _rig.flip_to(_board.chess.side))
 	_rig.flip_finished.connect(_board.flip_done)
-	_board.engine_move_requested.connect(func() -> void: _engine.request_move(_board.chess, _opponent as StockfishEngine.Difficulty))
+	_board.engine_move_requested.connect(func() -> void:
+		_engine.request_move(_board.chess, _settings.opponent as StockfishEngine.Difficulty))
 	_engine.best_move.connect(func(_id: int, uci: String) -> void: _board.apply_engine_move(uci))
 	picker.picked.connect(_board.choose_promotion)
 	picker.cancelled.connect(_board.cancel_promotion)
@@ -46,12 +59,30 @@ func _ready() -> void:
 		source.connect("save_pressed", _save_replay)
 	_hud.load_pressed.connect(_file_dialog.popup_centered_ratio.bind(0.6))
 	_hud.flip_pressed.connect(_board.toggle_flip)
-	_hud.opponent_pressed.connect(_cycle_opponent)
+	_hud.forward_pressed.connect(_board.forward)
+	_hud.menu_pressed.connect(_open_menu)
+	_board.highlights_toggled.connect(func(on: bool) -> void: _remember(func() -> void: _settings.highlights = on))
+	_board.flip_toggled.connect(func(on: bool) -> void: _remember(func() -> void: _settings.flip = on))
+	_menu.changed.connect(_apply_settings)
+	_menu.new_game_pressed.connect(_new_game)
+	_menu.visibility_changed.connect(func() -> void: _set_game_input(not _menu.visible))
+
+	_apply_settings()
 	_hud.show_position(_board.chess)
+	_menu.open(_settings, _engine_ok, false) # start menu
+
+
+func _process(_delta: float) -> void:
+	# Flat file/rank labels turn to face whichever side the camera is on.
+	var flipped: bool = cos(_rig.yaw) < 0.0
+	if flipped != _labels_flipped:
+		_labels_flipped = flipped
+		for label: Node in get_tree().get_nodes_in_group(BoardBuilder.LABEL_GROUP):
+			(label as Node3D).rotation.y = PI if flipped else 0.0
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not event is InputEventKey:
+	if _menu.visible or not event is InputEventKey:
 		return
 	var key: InputEventKey = event
 	if not key.pressed or key.echo:
@@ -63,30 +94,62 @@ func _unhandled_input(event: InputEvent) -> void:
 			_save_replay()
 		KEY_L:
 			_file_dialog.popup_centered_ratio(0.6)
-		KEY_E:
-			_cycle_opponent()
+		KEY_M:
+			_open_menu()
 
 
 func _new_game() -> void:
+	_menu.close()
 	_game_over.hide()
 	_engine.cancel()
+	_game_started = true
 	_board.load_fen(ChessPosition.START_FEN)
-	_rig.face_side(ChessPosition.WHITE)
+	_board.set_engine_color(_engine_color())
+	_rig.face_side(_settings.human_color if _settings.opponent >= 0 else ChessPosition.WHITE)
 	_hud.show_message("")
 
 
-## Human -> Stockfish easy -> medium -> hard -> Human. The human keeps White.
-# shortcut: the human always plays White against the engine; add a side choice with the Slice 5 settings.
-func _cycle_opponent() -> void:
-	if not _engine_ok:
-		_hud.show_message("Stockfish not found at %s: vs AI is disabled" % StockfishEngine.default_path())
-		return
-	_opponent = _opponent + 1 if _opponent < StockfishEngine.Difficulty.HARD else -1
-	_engine.cancel()
-	_hud.show_opponent("Human" if _opponent < 0 else "Stockfish " + StockfishEngine.Difficulty.keys()[_opponent].to_lower())
-	if _opponent >= 0:
-		_rig.flip_to(ChessPosition.WHITE)
-	_board.set_engine_color(-1 if _opponent < 0 else ChessPosition.BLACK)
+func _open_menu() -> void:
+	_menu.open(_settings, _engine_ok)
+
+
+## Applies the live settings. A new opponent joins the current game, taking the side the human does not play.
+func _apply_settings() -> void:
+	_board.set_highlights_enabled(_settings.highlights)
+	_board.set_flip_enabled(_settings.flip)
+	_sfx.volume = _settings.volume
+	if _game_started and _board.engine_color != _engine_color():
+		_engine.cancel()
+		_board.set_engine_color(_engine_color())
+		if _settings.opponent >= 0:
+			_rig.flip_to(_settings.human_color)
+	_settings.save()
+
+
+func _engine_color() -> int:
+	if _settings.opponent < 0:
+		return -1
+	return ChessPosition.BLACK if _settings.human_color == ChessPosition.WHITE else ChessPosition.WHITE
+
+
+func _remember(change: Callable) -> void:
+	change.call()
+	_settings.save()
+
+
+## Board, camera and shortcuts pause while the menu is open.
+func _set_game_input(enabled: bool) -> void:
+	_board.set_process_unhandled_input(enabled)
+	_rig.set_process_unhandled_input(enabled)
+
+
+func _on_move_landed(move: ChessMove) -> void:
+	if _board.chess.outcome() != ChessPosition.Outcome.ONGOING:
+		_sfx.play("end")
+	elif _board.chess.in_check():
+		_sfx.play("check")
+	else:
+		_sfx.play("capture" if move.is_capture() else "move")
 
 
 func _save_replay() -> void:
