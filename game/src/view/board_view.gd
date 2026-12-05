@@ -7,8 +7,13 @@ signal position_changed(chess: ChessPosition)
 signal promotion_requested(color: int)
 signal state_changed(new_state: State)
 signal highlights_toggled(enabled: bool)
+signal flip_requested ## the camera should turn to the side to move, then call flip_done()
+signal flip_toggled(enabled: bool)
+signal replay_changed(index: int, total: int)
 
-enum State { IDLE, PIECE_SELECTED, PROMOTION_PICK, ANIMATING, ENGINE_THINKING, CAMERA_FLIPPING, GAME_OVER }
+enum State { IDLE, PIECE_SELECTED, PROMOTION_PICK, ANIMATING, ENGINE_THINKING, CAMERA_FLIPPING, GAME_OVER, REPLAY }
+
+const _REWIND_STATES: Array[State] = [State.IDLE, State.PIECE_SELECTED, State.GAME_OVER]
 
 const LIFT_HEIGHT: float = 0.35
 const LIFT_TIME: float = 0.09
@@ -30,6 +35,10 @@ var chess: ChessPosition = ChessPosition.new()
 var state: State = State.IDLE
 var highlights_enabled: bool = true
 var animate: bool = true ## false applies moves instantly (tests, replays)
+var flip_enabled: bool = true ## Pass & Play: turn the view to the side to move after each ply
+
+var _replay_moves: Array[ChessMove] = []
+var _replay_index: int = 0
 
 var _pieces: Dictionary[int, MeshInstance3D] = {}
 var _selected: int = -1
@@ -69,10 +78,22 @@ func _unhandled_input(event: InputEvent) -> void:
 		var key: InputEventKey = event
 		if not key.pressed or key.echo:
 			return
-		if key.keycode == KEY_H:
-			toggle_highlights()
-		elif key.keycode == KEY_ESCAPE and state == State.PIECE_SELECTED:
-			_transition(State.IDLE)
+		match key.keycode:
+			KEY_H:
+				toggle_highlights()
+			KEY_F:
+				toggle_flip()
+			KEY_U, KEY_BACKSPACE:
+				rewind()
+			KEY_LEFT:
+				replay_step(-1)
+			KEY_RIGHT:
+				replay_step(1)
+			KEY_ESCAPE:
+				if state == State.PIECE_SELECTED:
+					_transition(State.IDLE)
+				elif state == State.REPLAY:
+					exit_replay()
 
 
 ## Loads a position and resets the selection. Returns false if the FEN is invalid.
@@ -80,6 +101,9 @@ func load_fen(fen: String) -> bool:
 	if not chess.load_fen(fen):
 		return false
 	_last_move = null
+	if state == State.REPLAY:
+		_replay_moves.clear()
+		replay_changed.emit(-1, 0)
 	if is_inside_tree():
 		_sync_pieces()
 		_transition(_resting_state())
@@ -128,6 +152,93 @@ func toggle_highlights() -> void:
 	highlights_toggled.emit(highlights_enabled)
 
 
+func toggle_flip() -> void:
+	flip_enabled = not flip_enabled
+	flip_toggled.emit(flip_enabled)
+
+
+## Called by whoever turned the camera once the flip animation ends.
+func flip_done() -> void:
+	if state == State.CAMERA_FLIPPING:
+		_transition(_resting_state())
+
+
+func can_rewind() -> bool:
+	return state in _REWIND_STATES and chess.can_undo()
+
+
+## Takes back the last full move (one ply per side), or the single ply if only one was played.
+func rewind() -> void:
+	if not can_rewind():
+		return
+	var undone: Array[ChessMove] = []
+	for i: int in 2:
+		if chess.can_undo():
+			undone.append(chess.unmake_move())
+	_last_move = _history_tail()
+	if not animate:
+		_finish_rewind(undone.size())
+		return
+	_transition(State.ANIMATING)
+	# Slide each undone mover back, newest first. Captured pieces reappear at the end.
+	var nodes: Dictionary[int, MeshInstance3D] = _pieces.duplicate()
+	var tween: Tween = create_tween()
+	var scheduled: int = 0
+	for move: ChessMove in undone:
+		var node: MeshInstance3D = nodes.get(move.to_sq)
+		if node == null:
+			continue
+		nodes.erase(move.to_sq)
+		nodes[move.from_sq] = node
+		tween.tween_property(node, "position", BoardGeometry.square_to_world(move.from_sq), SLIDE_TIME) \
+				.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		scheduled += 1
+	if scheduled == 0:
+		tween.kill()
+		_finish_rewind(undone.size())
+		return
+	tween.finished.connect(_finish_rewind.bind(undone.size()))
+
+
+## Shows `game` from its start position; step with replay_step(), leave with exit_replay().
+func start_replay(game: ChessPosition) -> void:
+	_replay_moves = game.move_history()
+	chess.load_fen(game.start_fen)
+	_replay_index = 0
+	_last_move = null
+	_sync_pieces()
+	_transition(State.REPLAY)
+	position_changed.emit(chess)
+	replay_changed.emit(_replay_index, _replay_moves.size())
+
+
+# shortcut: replay steps snap instead of animating; reuse the move tween when replays get autoplay.
+func replay_step(delta: int) -> void:
+	if state != State.REPLAY:
+		return
+	if delta > 0 and _replay_index < _replay_moves.size():
+		chess.make_move(_replay_moves[_replay_index])
+		_replay_index += 1
+	elif delta < 0 and _replay_index > 0:
+		chess.unmake_move()
+		_replay_index -= 1
+	else:
+		return
+	_last_move = _history_tail()
+	_sync_pieces()
+	_refresh_highlights()
+	position_changed.emit(chess)
+	replay_changed.emit(_replay_index, _replay_moves.size())
+
+
+## Leaves the replay and continues playing from the position on the board.
+func exit_replay() -> void:
+	if state == State.REPLAY:
+		_replay_moves.clear()
+		_transition(_resting_state())
+		replay_changed.emit(-1, 0)
+
+
 # --- FSM ----------------------------------------------------------------------
 
 ## The only place state changes. Entry actions per state live here.
@@ -136,7 +247,7 @@ func _transition(to: State) -> void:
 		print_verbose("[board fsm] %s -> %s" % [State.keys()[state], State.keys()[to]])
 	state = to
 	match to:
-		State.IDLE, State.ANIMATING, State.GAME_OVER:
+		State.IDLE, State.ANIMATING, State.GAME_OVER, State.REPLAY, State.CAMERA_FLIPPING:
 			_selected = -1
 			_targets.clear()
 			_pending_promotions.clear()
@@ -194,7 +305,27 @@ func _commit(move: ChessMove) -> void:
 func _on_move_finished() -> void:
 	_sync_pieces()
 	position_changed.emit(chess)
-	_transition(_resting_state())
+	_after_plies(1)
+
+
+func _finish_rewind(plies: int) -> void:
+	_sync_pieces()
+	position_changed.emit(chess)
+	_after_plies(plies)
+
+
+## An odd number of plies hands the board to the other player: flip the view if enabled.
+func _after_plies(plies: int) -> void:
+	if flip_enabled and plies % 2 == 1 and chess.outcome() == ChessPosition.Outcome.ONGOING:
+		_transition(State.CAMERA_FLIPPING)
+		flip_requested.emit()
+	else:
+		_transition(_resting_state())
+
+
+func _history_tail() -> ChessMove:
+	var history: Array[ChessMove] = chess.move_history()
+	return null if history.is_empty() else history.back()
 
 
 # --- Rendering ------------------------------------------------------------------

@@ -1,7 +1,7 @@
 class_name CameraRig
 extends Node3D
 ## Orbit camera: a pivot at the origin with a Camera3D child.
-## Right-drag orbits, the wheel zooms. flip() turns the view 180 degrees.
+## Right-drag orbits, the wheel zooms. flip_to() turns the view to a player's side.
 
 signal flip_finished
 
@@ -53,11 +53,21 @@ func zoom(delta: float) -> void:
 	_apply()
 
 
-## Turns the view to the other side of the board, keeping pitch and distance.
-func flip() -> void:
+## Turns the view behind `color`'s pieces by the shortest way, keeping pitch and distance.
+## Always emits flip_finished, even when no turn is needed.
+func flip_to(color: int) -> void:
+	var delta: float = wrapf((0.0 if color == ChessPosition.WHITE else PI) - yaw, -PI, PI)
+	if absf(delta) < 0.01:
+		flip_finished.emit.call_deferred()
+		return
 	var tween: Tween = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	tween.tween_method(_set_yaw, yaw, yaw + PI, FLIP_TIME)
+	tween.tween_method(_set_yaw, yaw, yaw + delta, FLIP_TIME)
 	tween.finished.connect(func() -> void: flip_finished.emit())
+
+
+## Snaps the view behind `color`'s pieces (White = +Z), keeping pitch and distance.
+func face_side(color: int) -> void:
+	_set_yaw(0.0 if color == ChessPosition.WHITE else PI)
 
 
 func _set_yaw(value: float) -> void:
