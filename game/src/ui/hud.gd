@@ -7,12 +7,14 @@ signal rewind_pressed
 signal save_pressed
 signal load_pressed
 signal flip_pressed
+signal opponent_pressed
 
 var _status: Label
 var _message: Label
 var _hints: Label
 var _flip_button: Button
 var _rewind_button: Button
+var _opponent_button: Button
 var _highlights_on: bool = true
 
 
@@ -39,6 +41,7 @@ func _ready() -> void:
 	_add_button(top, "Save (S)", save_pressed)
 	_add_button(top, "Load (L)", load_pressed)
 	_flip_button = _add_button(top, "", flip_pressed)
+	_opponent_button = _add_button(top, "", opponent_pressed)
 
 	_message = Label.new()
 	_message.modulate = Color(0.95, 0.85, 0.6)
@@ -51,6 +54,7 @@ func _ready() -> void:
 	_hints.modulate = Color(1, 1, 1, 0.6)
 	box.add_child(_hints)
 	show_flip(true)
+	show_opponent("Human")
 	show_highlights(true)
 
 
@@ -86,6 +90,10 @@ func show_replay(index: int, total: int) -> void:
 
 func show_flip(enabled: bool) -> void:
 	_flip_button.text = "POV flip: %s (F)" % ("on" if enabled else "off")
+
+
+func show_opponent(name: String) -> void:
+	_opponent_button.text = "Opponent: %s (E)" % name
 
 
 func show_highlights(enabled: bool) -> void:

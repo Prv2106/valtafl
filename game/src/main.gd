@@ -6,6 +6,9 @@ var _board: BoardView
 var _hud: Hud
 var _game_over: GameOverPanel
 var _file_dialog: FileDialog
+var _engine: StockfishEngine
+var _engine_ok: bool = false
+var _opponent: int = -1 ## -1 = human (Pass & Play), else a StockfishEngine.Difficulty
 
 
 func _ready() -> void:
@@ -21,6 +24,9 @@ func _ready() -> void:
 	_game_over = GameOverPanel.new()
 	add_child(_game_over)
 	_build_file_dialog()
+	_engine = StockfishEngine.new()
+	add_child(_engine)
+	_engine_ok = _engine.start()
 
 	_board.position_changed.connect(_hud.show_position)
 	_board.highlights_toggled.connect(_hud.show_highlights)
@@ -30,6 +36,8 @@ func _ready() -> void:
 	_board.promotion_requested.connect(func(_color: int) -> void: picker.open())
 	_board.flip_requested.connect(func() -> void: _rig.flip_to(_board.chess.side))
 	_rig.flip_finished.connect(_board.flip_done)
+	_board.engine_move_requested.connect(func() -> void: _engine.request_move(_board.chess, _opponent as StockfishEngine.Difficulty))
+	_engine.best_move.connect(func(_id: int, uci: String) -> void: _board.apply_engine_move(uci))
 	picker.picked.connect(_board.choose_promotion)
 	picker.cancelled.connect(_board.cancel_promotion)
 	for source: Object in [_hud, _game_over]:
@@ -38,6 +46,7 @@ func _ready() -> void:
 		source.connect("save_pressed", _save_replay)
 	_hud.load_pressed.connect(_file_dialog.popup_centered_ratio.bind(0.6))
 	_hud.flip_pressed.connect(_board.toggle_flip)
+	_hud.opponent_pressed.connect(_cycle_opponent)
 	_hud.show_position(_board.chess)
 
 
@@ -54,13 +63,30 @@ func _unhandled_input(event: InputEvent) -> void:
 			_save_replay()
 		KEY_L:
 			_file_dialog.popup_centered_ratio(0.6)
+		KEY_E:
+			_cycle_opponent()
 
 
 func _new_game() -> void:
 	_game_over.hide()
+	_engine.cancel()
 	_board.load_fen(ChessPosition.START_FEN)
 	_rig.face_side(ChessPosition.WHITE)
 	_hud.show_message("")
+
+
+## Human -> Stockfish easy -> medium -> hard -> Human. The human keeps White.
+# shortcut: the human always plays White against the engine; add a side choice with the Slice 5 settings.
+func _cycle_opponent() -> void:
+	if not _engine_ok:
+		_hud.show_message("Stockfish not found at %s: vs AI is disabled" % StockfishEngine.default_path())
+		return
+	_opponent = _opponent + 1 if _opponent < StockfishEngine.Difficulty.HARD else -1
+	_engine.cancel()
+	_hud.show_opponent("Human" if _opponent < 0 else "Stockfish " + StockfishEngine.Difficulty.keys()[_opponent].to_lower())
+	if _opponent >= 0:
+		_rig.flip_to(ChessPosition.WHITE)
+	_board.set_engine_color(-1 if _opponent < 0 else ChessPosition.BLACK)
 
 
 func _save_replay() -> void:
@@ -74,11 +100,13 @@ func _load_replay(path: String) -> void:
 		_hud.show_message("Not a valid Valtafl replay: " + path.get_file())
 		return
 	_game_over.hide()
+	_engine.cancel()
 	_board.start_replay(game)
 	_rig.face_side(ChessPosition.WHITE)
 
 
 func _on_board_state(state: BoardView.State) -> void:
+	_hud.show_message("Stockfish is thinking..." if state == BoardView.State.ENGINE_THINKING else "")
 	if state == BoardView.State.GAME_OVER:
 		_game_over.open(Hud.status_text(_board.chess))
 	else:

@@ -52,6 +52,7 @@ make export-win # build the Windows exe
 ```
 
 Requires `godot` (4.x) on `PATH` and the Stockfish binaries in `bin/`:
-`bin/stockfish-macos-arm64` and `bin/stockfish-windows-x64.exe`.
+`bin/macos/stockfish` and `bin/windows/stockfish.exe` (from the [official releases](https://github.com/official-stockfish/Stockfish/releases)).
+Without them the game still runs; only "vs AI" is disabled.
 
 See [PRD.md](PRD.md) for the roadmap and [AGENTS.md](AGENTS.md) for architecture rules.

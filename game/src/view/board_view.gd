@@ -10,6 +10,7 @@ signal highlights_toggled(enabled: bool)
 signal flip_requested ## the camera should turn to the side to move, then call flip_done()
 signal flip_toggled(enabled: bool)
 signal replay_changed(index: int, total: int)
+signal engine_move_requested ## the engine should answer with apply_engine_move()
 
 enum State { IDLE, PIECE_SELECTED, PROMOTION_PICK, ANIMATING, ENGINE_THINKING, CAMERA_FLIPPING, GAME_OVER, REPLAY }
 
@@ -36,6 +37,7 @@ var state: State = State.IDLE
 var highlights_enabled: bool = true
 var animate: bool = true ## false applies moves instantly (tests, replays)
 var flip_enabled: bool = true ## Pass & Play: turn the view to the side to move after each ply
+var engine_color: int = -1 ## side played by the engine; -1 = Pass & Play
 
 var _replay_moves: Array[ChessMove] = []
 var _replay_index: int = 0
@@ -157,6 +159,24 @@ func toggle_flip() -> void:
 	flip_toggled.emit(flip_enabled)
 
 
+## Hands `color` to the engine (-1: none). Starts thinking at once if it is the engine's turn.
+func set_engine_color(color: int) -> void:
+	engine_color = color
+	if state in [State.IDLE, State.PIECE_SELECTED, State.ENGINE_THINKING]:
+		_transition(_resting_state())
+
+
+## Plays the engine's answer, given in UCI. Ignored unless the board is waiting for it.
+func apply_engine_move(uci: String) -> void:
+	if state != State.ENGINE_THINKING:
+		return
+	var move: ChessMove = ChessNotation.uci_to_move(chess, uci)
+	if move == null:
+		push_warning("engine sent an illegal move: " + uci)
+		return
+	_commit(move)
+
+
 ## Called by whoever turned the camera once the flip animation ends.
 func flip_done() -> void:
 	if state == State.CAMERA_FLIPPING:
@@ -253,12 +273,18 @@ func _transition(to: State) -> void:
 			_pending_promotions.clear()
 		State.PROMOTION_PICK:
 			promotion_requested.emit(chess.side)
+		State.ENGINE_THINKING:
+			_selected = -1
+			_targets.clear()
+			engine_move_requested.emit()
 	_refresh_highlights()
 	state_changed.emit(to)
 
 
 func _resting_state() -> State:
-	return State.IDLE if chess.outcome() == ChessPosition.Outcome.ONGOING else State.GAME_OVER
+	if chess.outcome() != ChessPosition.Outcome.ONGOING:
+		return State.GAME_OVER
+	return State.ENGINE_THINKING if chess.side == engine_color else State.IDLE
 
 
 func _try_select(sq: int) -> bool:
@@ -316,7 +342,7 @@ func _finish_rewind(plies: int) -> void:
 
 ## An odd number of plies hands the board to the other player: flip the view if enabled.
 func _after_plies(plies: int) -> void:
-	if flip_enabled and plies % 2 == 1 and chess.outcome() == ChessPosition.Outcome.ONGOING:
+	if flip_enabled and engine_color < 0 and plies % 2 == 1 and chess.outcome() == ChessPosition.Outcome.ONGOING:
 		_transition(State.CAMERA_FLIPPING)
 		flip_requested.emit()
 	else:
