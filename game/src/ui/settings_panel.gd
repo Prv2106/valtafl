@@ -1,25 +1,23 @@
 class_name SettingsPanel
 extends CanvasLayer
-## Start menu and settings: opponent, side, board toggles and volume.
+## Settings: board toggles, sound and music volume. In a game it also leads back to the lobby.
 ## Edits a SettingsStore and reports through signals; never touches the game itself.
 
-signal changed ## a setting that applies at once (toggles, volume, opponent)
-signal new_game_pressed ## start over with the chosen opponent and side
+signal changed ## every setting applies at once
+signal lobby_pressed
 signal closed
 
 var settings: SettingsStore
 
-var _opponent: OptionButton
-var _side: OptionButton
 var _highlights: CheckBox
 var _flip: CheckBox
 var _volume: HSlider
-var _engine_note: Label
-var _resume: Button
+var _music: HSlider
+var _lobby: Button
 
 
 func _ready() -> void:
-	layer = 6
+	layer = 9 # above the lobby
 	visible = false
 	var dim: ColorRect = ColorRect.new()
 	dim.color = Color(0, 0, 0, 0.55)
@@ -55,40 +53,21 @@ func _ready() -> void:
 	grid.add_theme_constant_override("h_separation", 18)
 	grid.add_theme_constant_override("v_separation", 10)
 	box.add_child(grid)
-	_opponent = _option(grid, "Opponent", ["Human (Pass & Play)", "Stockfish easy", "Stockfish medium", "Stockfish hard"])
-	_side = _option(grid, "Play as (next game)", ["White", "Black"])
 	_highlights = _check(grid, "Move highlights (H)")
 	_flip = _check(grid, "POV flip in Pass & Play (F)")
-	_add_label(grid, "Volume")
-	_volume = HSlider.new()
-	_volume.min_value = 0.0
-	_volume.max_value = 1.0
-	_volume.step = 0.05
-	_volume.custom_minimum_size = Vector2(220, 0)
-	_volume.focus_mode = Control.FOCUS_NONE
-	grid.add_child(_volume)
-
-	_engine_note = Label.new()
-	_engine_note.modulate = Color(0.95, 0.6, 0.5)
-	_engine_note.visible = false
-	box.add_child(_engine_note)
+	_volume = _slider(grid, "Sound effects")
+	_music = _slider(grid, "Piano music")
 
 	var row: HBoxContainer = HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 10)
 	box.add_child(row)
-	var start: Button = _button(row, "New game")
-	start.pressed.connect(func() -> void:
+	_lobby = _button(row, "Back to lobby")
+	_lobby.pressed.connect(func() -> void:
 		hide()
-		new_game_pressed.emit())
-	_resume = _button(row, "Resume")
-	_resume.pressed.connect(close)
+		lobby_pressed.emit())
+	_button(row, "Close").pressed.connect(close)
 
-	_opponent.item_selected.connect(func(i: int) -> void:
-		settings.opponent = i - 1
-		_side.disabled = settings.opponent < 0
-		changed.emit())
-	_side.item_selected.connect(func(i: int) -> void: settings.human_color = ChessPosition.BLACK if i == 1 else ChessPosition.WHITE)
 	_highlights.toggled.connect(func(on: bool) -> void:
 		settings.highlights = on
 		changed.emit())
@@ -98,22 +77,19 @@ func _ready() -> void:
 	_volume.value_changed.connect(func(v: float) -> void:
 		settings.volume = v
 		changed.emit())
+	_music.value_changed.connect(func(v: float) -> void:
+		settings.music = v
+		changed.emit())
 
 
-## Shows the panel with the current settings. `can_resume` is false on the start menu.
-func open(store: SettingsStore, engine_available: bool, can_resume: bool = true) -> void:
+## Shows the panel with the current settings. `in_game` adds the way back to the lobby.
+func open(store: SettingsStore, in_game: bool) -> void:
 	settings = store
-	_opponent.select(settings.opponent + 1)
-	for i: int in range(1, _opponent.item_count):
-		_opponent.set_item_disabled(i, not engine_available)
-	_side.select(1 if settings.human_color == ChessPosition.BLACK else 0)
-	_side.disabled = settings.opponent < 0
 	_highlights.set_pressed_no_signal(settings.highlights)
 	_flip.set_pressed_no_signal(settings.flip)
 	_volume.set_value_no_signal(settings.volume)
-	_engine_note.text = "Stockfish was not found: only Pass & Play is available."
-	_engine_note.visible = not engine_available
-	_resume.visible = can_resume
+	_music.set_value_no_signal(settings.music)
+	_lobby.visible = in_game
 	visible = true
 
 
@@ -124,19 +100,21 @@ func close() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if visible and _resume.visible and event.is_action_pressed("ui_cancel"):
+	if visible and event.is_action_pressed("ui_cancel"):
 		close()
 		get_viewport().set_input_as_handled()
 
 
-func _option(grid: GridContainer, text: String, items: Array[String]) -> OptionButton:
+func _slider(grid: GridContainer, text: String) -> HSlider:
 	_add_label(grid, text)
-	var option: OptionButton = OptionButton.new()
-	for item: String in items:
-		option.add_item(item)
-	option.focus_mode = Control.FOCUS_NONE
-	grid.add_child(option)
-	return option
+	var slider: HSlider = HSlider.new()
+	slider.min_value = 0.0
+	slider.max_value = 1.0
+	slider.step = 0.05
+	slider.custom_minimum_size = Vector2(220, 0)
+	slider.focus_mode = Control.FOCUS_NONE
+	grid.add_child(slider)
+	return slider
 
 
 func _check(grid: GridContainer, text: String) -> CheckBox:

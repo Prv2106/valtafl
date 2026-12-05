@@ -18,6 +18,8 @@
 - **Toggleable move highlights.** Legal destinations, captures and the last move can be shown or hidden.
 - **2-move rewind.** Take back the last full move (one ply per side).
 - **Replays in PGN and JSON.** Export a game as standard PGN, or as JSON for exact in-game replay.
+- **Lobby and league.** Register players, see an Elo leaderboard and the history of every game, resume unfinished games, and watch any past game again.
+- **Original piano soundtrack.** A short A-minor piece written for Valtafl and synthesised in code, so there are no audio files or licences involved.
 - **Stockfish opponent.** Play against a bundled Stockfish binary over UCI, with adjustable strength.
 
 ## Stack

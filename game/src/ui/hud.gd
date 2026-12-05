@@ -87,7 +87,7 @@ func show_message(text: String) -> void:
 
 
 func show_replay(index: int, total: int) -> void:
-	show_message("" if index < 0 else "Replay: move %d of %d    Left/Right: step    Esc: play on from here" % [index, total])
+	show_message("" if index < 0 else "Replay: move %d of %d    Left/Right: step    Esc: leave the replay" % [index, total])
 
 
 func show_flip(enabled: bool) -> void:

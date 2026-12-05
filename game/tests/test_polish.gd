@@ -11,30 +11,26 @@ func after_each() -> void:
 func test_settings_round_trip_and_defaults() -> void:
 	var fresh: SettingsStore = SettingsStore.load_from(PATH)
 	assert_true(fresh.highlights and fresh.flip)
-	assert_eq(fresh.opponent, -1)
+	assert_almost_eq(fresh.music, 0.5, 0.001)
 	var s: SettingsStore = SettingsStore.new()
 	s.highlights = false
-	s.opponent = StockfishEngine.Difficulty.HARD
-	s.human_color = ChessPosition.BLACK
 	s.volume = 0.25
+	s.music = 0.0
 	assert_true(s.save(PATH))
 	var back: SettingsStore = SettingsStore.load_from(PATH)
 	assert_false(back.highlights)
-	assert_eq(back.opponent, StockfishEngine.Difficulty.HARD)
-	assert_eq(back.human_color, ChessPosition.BLACK)
 	assert_almost_eq(back.volume, 0.25, 0.001)
+	assert_eq(back.music, 0.0)
 
 
 func test_settings_clamp_bad_values() -> void:
 	var cfg: ConfigFile = ConfigFile.new()
-	cfg.set_value("game", "opponent", 42)
-	cfg.set_value("game", "human_color", 3)
 	cfg.set_value("audio", "volume", 9.0)
+	cfg.set_value("audio", "music", -3.0)
 	cfg.save(PATH)
 	var s: SettingsStore = SettingsStore.load_from(PATH)
-	assert_eq(s.opponent, StockfishEngine.Difficulty.HARD)
-	assert_eq(s.human_color, ChessPosition.WHITE)
 	assert_eq(s.volume, 1.0)
+	assert_eq(s.music, 0.0)
 
 
 func test_synth_length_and_range() -> void:

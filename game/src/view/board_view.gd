@@ -125,6 +125,20 @@ func load_fen(fen: String) -> bool:
 	return true
 
 
+## Continues a game in progress, keeping its history (undo works back to its start).
+func load_game(game: ChessPosition) -> void:
+	chess = game
+	_last_move = _history_tail()
+	_redo.clear()
+	if state == State.REPLAY:
+		_replay_moves.clear()
+		replay_changed.emit(-1, 0)
+	if is_inside_tree():
+		_sync_pieces()
+		_transition(_resting_state())
+	position_changed.emit(chess)
+
+
 ## Handles a click on `sq` (-1 = off the board) according to the current state.
 func click_square(sq: int) -> void:
 	match state:

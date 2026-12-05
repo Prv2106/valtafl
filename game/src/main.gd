@@ -1,22 +1,29 @@
 extends Node3D
-## Composition root: builds the environment and wires the view, camera, sound and UI together.
+## Composition root: builds the environment and wires the lobby, view, camera, engine, sound and UI.
+## Owns the current game record and autosaves it to the league after every change.
 
 var _rig: CameraRig
 var _board: BoardView
 var _hud: Hud
 var _game_over: GameOverPanel
 var _menu: SettingsPanel
+var _lobby: Lobby
 var _sfx: Sfx
+var _music: Music
 var _file_dialog: FileDialog
 var _engine: StockfishEngine
 var _engine_ok: bool = false
+var _engine_level: int = -1 ## StockfishEngine.Difficulty of the engine side in the current game
 var _settings: SettingsStore
+var _league: LeagueStore
+var _game: Dictionary = {} ## the league record being played; empty while browsing replays
+var _viewing_history: bool = false ## the replay on the board came from the lobby's History tab
 var _labels_flipped: bool = false
-var _game_started: bool = false ## the engine waits for the first New game
 
 
 func _ready() -> void:
 	_settings = SettingsStore.load_from()
+	_league = LeagueStore.load_from()
 	_build_environment()
 	_rig = CameraRig.new()
 	add_child(_rig)
@@ -28,48 +35,55 @@ func _ready() -> void:
 	add_child(picker)
 	_game_over = GameOverPanel.new()
 	add_child(_game_over)
+	_lobby = Lobby.new()
+	add_child(_lobby)
 	_menu = SettingsPanel.new()
 	add_child(_menu)
 	_sfx = Sfx.new()
 	add_child(_sfx)
+	_music = Music.new()
+	add_child(_music)
 	_build_file_dialog()
 	_engine = StockfishEngine.new()
 	add_child(_engine)
 	_engine_ok = _engine.start()
-	if not _engine_ok:
-		_settings.opponent = -1
 
-	_board.position_changed.connect(func(chess: ChessPosition) -> void: _hud.show_position(chess, _board.has_redo()))
+	_board.position_changed.connect(_on_position_changed)
 	_board.highlights_toggled.connect(_hud.show_highlights)
 	_board.flip_toggled.connect(_hud.show_flip)
-	_board.replay_changed.connect(_hud.show_replay)
+	_board.replay_changed.connect(_on_replay_changed)
 	_board.state_changed.connect(_on_board_state)
 	_board.move_landed.connect(_on_move_landed)
 	_board.promotion_requested.connect(func(_color: int) -> void: picker.open())
 	_board.flip_requested.connect(func() -> void: _rig.flip_to(_board.chess.side))
 	_rig.flip_finished.connect(_board.flip_done)
 	_board.engine_move_requested.connect(func() -> void:
-		_engine.request_move(_board.chess, _settings.opponent as StockfishEngine.Difficulty))
+		_engine.request_move(_board.chess, maxi(_engine_level, 0) as StockfishEngine.Difficulty))
 	_engine.best_move.connect(func(_id: int, uci: String) -> void: _board.apply_engine_move(uci))
 	picker.picked.connect(_board.choose_promotion)
 	picker.cancelled.connect(_board.cancel_promotion)
 	for source: Object in [_hud, _game_over]:
-		source.connect("new_game_pressed", _new_game)
+		source.connect("new_game_pressed", _rematch)
 		source.connect("rewind_pressed", _board.rewind)
 		source.connect("save_pressed", _save_replay)
 	_hud.load_pressed.connect(_file_dialog.popup_centered_ratio.bind(0.6))
 	_hud.flip_pressed.connect(_board.toggle_flip)
 	_hud.forward_pressed.connect(_board.forward)
-	_hud.menu_pressed.connect(_open_menu)
+	_hud.menu_pressed.connect(func() -> void: _menu.open(_settings, true))
 	_board.highlights_toggled.connect(func(on: bool) -> void: _remember(func() -> void: _settings.highlights = on))
 	_board.flip_toggled.connect(func(on: bool) -> void: _remember(func() -> void: _settings.flip = on))
 	_menu.changed.connect(_apply_settings)
-	_menu.new_game_pressed.connect(_new_game)
-	_menu.visibility_changed.connect(func() -> void: _set_game_input(not _menu.visible))
+	_menu.lobby_pressed.connect(_show_lobby)
+	_lobby.start_requested.connect(_start_game)
+	_lobby.resume_requested.connect(_resume_game)
+	_lobby.replay_requested.connect(_watch_game)
+	_lobby.settings_requested.connect(func() -> void: _menu.open(_settings, false))
+	_lobby.quit_requested.connect(func() -> void: get_tree().quit())
+	for panel: CanvasLayer in [_menu, _lobby]:
+		panel.visibility_changed.connect(_update_input)
 
 	_apply_settings()
-	_hud.show_position(_board.chess)
-	_menu.open(_settings, _engine_ok, false) # start menu
+	_show_lobby()
 
 
 func _process(_delta: float) -> void:
@@ -82,54 +96,126 @@ func _process(_delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _menu.visible or not event is InputEventKey:
+	if _menu.visible or _lobby.visible or not event is InputEventKey:
 		return
 	var key: InputEventKey = event
 	if not key.pressed or key.echo:
 		return
 	match key.keycode:
 		KEY_N:
-			_new_game()
+			_rematch()
 		KEY_S:
 			_save_replay()
 		KEY_L:
 			_file_dialog.popup_centered_ratio(0.6)
 		KEY_M:
-			_open_menu()
+			_menu.open(_settings, true)
 
 
-func _new_game() -> void:
-	_menu.close()
+# --- Games and the lobby ---------------------------------------------------------
+
+func _show_lobby() -> void:
+	_leave_game()
+	_game_over.hide()
+	_lobby.open(_league, _engine_ok)
+
+
+func _start_game(white: String, black: String) -> void:
+	_leave_game()
+	_game = _league.new_game(white, black)
+	_league.save()
+	_enter_game(ChessPosition.new())
+
+
+func _resume_game(id: int) -> void:
+	var record: Dictionary = _league.find_game(id)
+	var pos: ChessPosition = LeagueStore.to_position(record) if not record.is_empty() else null
+	if pos == null:
+		_lobby.show_error("That game could not be restored.")
+		return
+	if not _engine_ok and _engine_side(record) >= 0:
+		_lobby.show_error("Stockfish is missing, so games against it cannot be resumed.")
+		return
+	_leave_game()
+	_game = record
+	_enter_game(pos)
+
+
+## Same players again, or back to the lobby when no game is being played.
+func _rematch() -> void:
+	if _game.is_empty():
+		_show_lobby()
+		return
+	_start_game(_game["white"] as String, _game["black"] as String)
+
+
+func _watch_game(id: int) -> void:
+	var pos: ChessPosition = LeagueStore.to_position(_league.find_game(id))
+	if pos == null:
+		_lobby.show_error("That game could not be replayed.")
+		return
+	_leave_game()
+	_lobby.hide()
+	_viewing_history = true
+	_board.engine_color = -1
+	_board.start_replay(pos)
+	_rig.face_side(ChessPosition.WHITE)
+
+
+func _enter_game(pos: ChessPosition) -> void:
+	_lobby.hide()
 	_game_over.hide()
 	_engine.cancel()
-	_game_started = true
-	_board.load_fen(ChessPosition.START_FEN)
-	_board.set_engine_color(_engine_color())
-	_rig.face_side(_settings.human_color if _settings.opponent >= 0 else ChessPosition.WHITE)
-	_hud.show_message("")
+	var engine_side: int = _engine_side(_game)
+	_engine_level = LeagueStore.engine_level(_game["white" if engine_side == ChessPosition.WHITE else "black"] as String)
+	_board.engine_color = engine_side # before loading, so the engine only starts on its own turn
+	_board.load_game(pos)
+	var view_side: int = pos.side if _board.flip_enabled else ChessPosition.WHITE
+	if engine_side >= 0:
+		view_side = ChessPosition.BLACK if engine_side == ChessPosition.WHITE else ChessPosition.WHITE
+	_rig.face_side(view_side)
+	_on_board_state(_board.state)
 
 
-func _open_menu() -> void:
-	_menu.open(_settings, _engine_ok)
+## Closes the current record; a game abandoned before its first move is dropped.
+func _leave_game() -> void:
+	_engine.cancel()
+	_viewing_history = false
+	if not _game.is_empty() and (_game["moves"] as Array).is_empty() and _game["result"] == "*":
+		_league.remove_game(_game["id"] as int)
+		_league.save()
+	_game = {}
 
 
-## Applies the live settings. A new opponent joins the current game, taking the side the human does not play.
+func _engine_side(record: Dictionary) -> int:
+	if LeagueStore.engine_level(record["white"] as String) >= 0:
+		return ChessPosition.WHITE
+	if LeagueStore.engine_level(record["black"] as String) >= 0:
+		return ChessPosition.BLACK
+	return -1
+
+
+func _on_position_changed(chess: ChessPosition) -> void:
+	_hud.show_position(chess, _board.has_redo())
+	if not _game.is_empty() and _board.state != BoardView.State.REPLAY:
+		LeagueStore.record_position(_game, chess, Hud.status_text(chess))
+		_league.save()
+
+
+func _on_replay_changed(index: int, total: int) -> void:
+	_hud.show_replay(index, total)
+	if index < 0 and _viewing_history:
+		_show_lobby() # leaving a History replay goes back to the lobby
+
+
+# --- Settings, input and sound -----------------------------------------------------
+
 func _apply_settings() -> void:
 	_board.set_highlights_enabled(_settings.highlights)
 	_board.set_flip_enabled(_settings.flip)
 	_sfx.volume = _settings.volume
-	if _game_started and _board.engine_color != _engine_color():
-		_engine.cancel()
-		_board.set_engine_color(_engine_color())
-		if _settings.opponent >= 0:
-			_rig.flip_to(_settings.human_color)
+	_music.volume = _settings.music
 	_settings.save()
-
-
-func _engine_color() -> int:
-	if _settings.opponent < 0:
-		return -1
-	return ChessPosition.BLACK if _settings.human_color == ChessPosition.WHITE else ChessPosition.WHITE
 
 
 func _remember(change: Callable) -> void:
@@ -137,10 +223,12 @@ func _remember(change: Callable) -> void:
 	_settings.save()
 
 
-## Board, camera and shortcuts pause while the menu is open.
-func _set_game_input(enabled: bool) -> void:
+## Board, camera and shortcuts pause while the lobby or the settings are open.
+func _update_input() -> void:
+	var enabled: bool = not (_menu.visible or _lobby.visible)
 	_board.set_process_unhandled_input(enabled)
 	_rig.set_process_unhandled_input(enabled)
+	_hud.visible = not _lobby.visible
 
 
 func _on_move_landed(move: ChessMove) -> void:
@@ -162,14 +250,18 @@ func _load_replay(path: String) -> void:
 	if game == null:
 		_hud.show_message("Not a valid Valtafl replay: " + path.get_file())
 		return
+	_leave_game()
 	_game_over.hide()
-	_engine.cancel()
+	_board.engine_color = -1
 	_board.start_replay(game)
 	_rig.face_side(ChessPosition.WHITE)
 
 
 func _on_board_state(state: BoardView.State) -> void:
-	_hud.show_message("Stockfish is thinking..." if state == BoardView.State.ENGINE_THINKING else "")
+	if state == BoardView.State.ENGINE_THINKING:
+		_hud.show_message("Stockfish is thinking...")
+	elif state != BoardView.State.REPLAY:
+		_hud.show_message("" if _game.is_empty() else "%s (White)  vs  %s (Black)" % [_game["white"], _game["black"]])
 	if state == BoardView.State.GAME_OVER:
 		_game_over.open(Hud.status_text(_board.chess))
 	else:
