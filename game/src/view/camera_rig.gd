@@ -17,6 +17,7 @@ var yaw: float = 0.0 # 0 = White's side (+Z)
 var pitch: float = deg_to_rad(52.0)
 var distance: float = 11.5
 var camera: Camera3D
+var reduce_motion: bool = false ## set by the UI from the system preference: flips snap
 
 var _dragging: bool = false
 
@@ -57,6 +58,10 @@ func zoom(delta: float) -> void:
 ## Always emits flip_finished, even when no turn is needed.
 func flip_to(color: int) -> void:
 	var delta: float = wrapf((0.0 if color == ChessPosition.WHITE else PI) - yaw, -PI, PI)
+	if reduce_motion:
+		_set_yaw(yaw + delta)
+		flip_finished.emit.call_deferred()
+		return
 	if absf(delta) < 0.01:
 		flip_finished.emit.call_deferred()
 		return
@@ -68,6 +73,24 @@ func flip_to(color: int) -> void:
 ## Snaps the view behind `color`'s pieces (White = +Z), keeping pitch and distance.
 func face_side(color: int) -> void:
 	_set_yaw(0.0 if color == ChessPosition.WHITE else PI)
+
+
+## The camera eases down onto the board from a little higher and farther away.
+func settle_in() -> void:
+	if reduce_motion:
+		return
+	var end_pitch: float = pitch
+	var end_distance: float = distance
+	pitch = minf(pitch + deg_to_rad(10.0), MAX_PITCH)
+	distance = minf(distance + 2.5, MAX_DISTANCE)
+	_apply()
+	var tween: Tween = create_tween().set_parallel().set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
+	tween.tween_method(func(p: float) -> void:
+		pitch = p
+		_apply(), pitch, end_pitch, 0.9)
+	tween.tween_method(func(d: float) -> void:
+		distance = d
+		_apply(), distance, end_distance, 0.9)
 
 
 func _set_yaw(value: float) -> void:

@@ -9,8 +9,6 @@ signal replay_requested(id: int)
 signal settings_requested
 signal quit_requested
 
-const ACCENT: Color = Color(0.86, 0.72, 0.45)
-
 var store: LeagueStore
 var engine_available: bool = true
 
@@ -27,13 +25,16 @@ var _player_list: ItemList
 var _standings: Tree
 var _history: Tree
 var _watch_button: Button
+var _empty_unfinished: Label
+var _empty_players: Label
+var _empty_history: Label
 
 
 func _ready() -> void:
 	layer = 8
 	visible = false
 	var bg: ColorRect = ColorRect.new()
-	bg.color = Color(0.07, 0.06, 0.06)
+	bg.color = ValtaflTheme.BG
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
 	var margin: MarginContainer = MarginContainer.new()
@@ -50,20 +51,17 @@ func _ready() -> void:
 	var header: HBoxContainer = HBoxContainer.new()
 	header.add_theme_constant_override("separation", 18)
 	box.add_child(header)
-	var logo: TextureRect = TextureRect.new()
-	logo.texture = load("res://assets/branding/logo.png") as Texture2D
-	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	logo.custom_minimum_size = Vector2(72, 72)
-	header.add_child(logo)
 	var title: Label = Label.new()
 	title.text = "Valtafl"
-	title.add_theme_font_size_override("font_size", 52)
-	title.add_theme_color_override("font_color", ACCENT)
+	title.theme_type_variation = "DisplayLabel"
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
-	_button(header, "Settings").pressed.connect(func() -> void: settings_requested.emit())
-	_button(header, "Quit").pressed.connect(func() -> void: quit_requested.emit())
+	var settings_button: Button = _button(header, "Settings")
+	settings_button.theme_type_variation = "FlatButton"
+	settings_button.pressed.connect(func() -> void: settings_requested.emit())
+	var quit_button: Button = _button(header, "Quit")
+	quit_button.theme_type_variation = "FlatButton"
+	quit_button.pressed.connect(func() -> void: quit_requested.emit())
 
 	var tabs: TabContainer = TabContainer.new()
 	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -114,10 +112,12 @@ func refresh() -> void:
 		_unfinished_ids.append(game["id"] as int)
 	_resume_button.disabled = true
 	_discard_button.disabled = true
+	_empty_unfinished.visible = _unfinished_ids.is_empty()
 
 	_player_list.clear()
 	for name: String in store.players:
 		_player_list.add_item(name)
+	_empty_players.visible = store.players.is_empty()
 
 	_standings.clear()
 	var root: TreeItem = _standings.create_item()
@@ -138,6 +138,7 @@ func refresh() -> void:
 			item.set_text(c, str(cells[c]))
 		item.set_metadata(0, game["id"])
 	_watch_button.disabled = true
+	_empty_history.visible = store.finished().is_empty()
 
 
 func _build_play(tabs: TabContainer) -> void:
@@ -150,17 +151,19 @@ func _build_play(tabs: TabContainer) -> void:
 	_white = _option(grid, "White")
 	_black = _option(grid, "Black")
 	var start: Button = _button(page, "Start game")
+	start.theme_type_variation = "AccentButton"
 	start.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	start.pressed.connect(_on_start)
 	_play_error = _error_label(page)
 
 	var resume_title: Label = Label.new()
 	resume_title.text = "Unfinished games"
-	resume_title.add_theme_color_override("font_color", ACCENT)
+	resume_title.theme_type_variation = "SectionLabel"
 	page.add_child(resume_title)
 	_unfinished = ItemList.new()
 	_unfinished.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	page.add_child(_unfinished)
+	_empty_unfinished = _empty_hint(_unfinished, "No unfinished games. A game you leave before the end waits here.")
 	var row: HBoxContainer = HBoxContainer.new()
 	page.add_child(row)
 	_resume_button = _button(row, "Resume")
@@ -198,6 +201,7 @@ func _build_players(tabs: TabContainer) -> void:
 	_player_list = ItemList.new()
 	_player_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	page.add_child(_player_list)
+	_empty_players = _empty_hint(_player_list, "No players yet. Type a name above to register the first one.")
 
 
 func _build_standings(tabs: TabContainer) -> void:
@@ -205,13 +209,14 @@ func _build_standings(tabs: TabContainer) -> void:
 	_standings = _tree(page, ["#", "Player", "Elo", "Games", "W", "D", "L"], [60, 0, 100, 110, 70, 70, 70])
 	var note: Label = Label.new()
 	note.text = "Everyone starts at 1200. Stockfish counts as 800 / 1400 / 2000 (easy / medium / hard)."
-	note.modulate = Color(1, 1, 1, 0.6)
+	note.theme_type_variation = "CaptionLabel"
 	page.add_child(note)
 
 
 func _build_history(tabs: TabContainer) -> void:
 	var page: VBoxContainer = _page(tabs, "History")
 	_history = _tree(page, ["Date", "White", "Black", "Result", "How it ended"], [220, 0, 0, 110, 0])
+	_empty_history = _empty_hint(_history, "No finished games yet. Every game you finish is listed here with its replay.")
 	_watch_button = _button(page, "Watch replay")
 	_watch_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_history.item_selected.connect(func() -> void: _watch_button.disabled = false)
@@ -292,9 +297,23 @@ func _tree(page: VBoxContainer, columns: Array[String], widths: Array[int]) -> T
 	return tree
 
 
+## A quiet line centred inside an empty list.
+func _empty_hint(list: Control, text: String) -> Label:
+	var label: Label = Label.new()
+	label.text = text
+	label.theme_type_variation = "CaptionLabel"
+	label.set_anchors_preset(Control.PRESET_FULL_RECT)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	list.add_child(label)
+	return label
+
+
 func _error_label(parent: Control) -> Label:
 	var label: Label = Label.new()
-	label.modulate = Color(0.95, 0.6, 0.5)
+	label.theme_type_variation = "ErrorLabel"
 	parent.add_child(label)
 	return label
 

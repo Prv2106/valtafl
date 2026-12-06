@@ -24,7 +24,7 @@ func _ready() -> void:
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
 	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	for side: String in ["left", "top", "right", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 20)
+		margin.add_theme_constant_override("margin_" + side, ValtaflTheme.px(16))
 	add_child(margin)
 	var box: VBoxContainer = VBoxContainer.new()
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -32,29 +32,47 @@ func _ready() -> void:
 
 	var top: HBoxContainer = HBoxContainer.new()
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top.add_theme_constant_override("separation", ValtaflTheme.px(16))
 	box.add_child(top)
+	var titles: VBoxContainer = VBoxContainer.new()
+	titles.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	titles.add_theme_constant_override("separation", 0)
+	top.add_child(titles)
 	_status = Label.new()
-	_status.add_theme_font_size_override("font_size", 32)
-	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top.add_child(_status)
-	_add_button(top, "New (N)", new_game_pressed)
-	_rewind_button = _add_button(top, "Undo (U / Left)", rewind_pressed)
-	_forward_button = _add_button(top, "Redo (R / Right)", forward_pressed)
-	_add_button(top, "Save (S)", save_pressed)
-	_add_button(top, "Load (L)", load_pressed)
-	_flip_button = _add_button(top, "", flip_pressed)
-	_add_button(top, "Menu (M)", menu_pressed)
-
+	_status.theme_type_variation = "TitleLabel"
+	titles.add_child(_status)
 	_message = Label.new()
-	_message.modulate = Color(0.95, 0.85, 0.6)
-	box.add_child(_message)
+	_message.theme_type_variation = "SectionLabel"
+	titles.add_child(_message)
+
+	var bar: PanelContainer = PanelContainer.new()
+	bar.theme_type_variation = "BarPanel"
+	bar.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	top.add_child(bar)
+	var buttons: HBoxContainer = HBoxContainer.new()
+	buttons.add_theme_constant_override("separation", ValtaflTheme.px(4))
+	bar.add_child(buttons)
+	_rewind_button = _add_button(buttons, "Undo", "Take back the last move (U or Left arrow)", rewind_pressed)
+	_forward_button = _add_button(buttons, "Redo", "Replay the move you took back (R or Right arrow)", forward_pressed)
+	_flip_button = _add_button(buttons, "", "Turn the board to the side to move after each move (F)", flip_pressed)
+	_add_button(buttons, "Save", "Save this game as PGN and JSON (S)", save_pressed)
+	_add_button(buttons, "Load", "Open a saved replay (L)", load_pressed)
+	_add_button(buttons, "New game", "Start again with the same players (N)", new_game_pressed)
+	_add_button(buttons, "Menu", "Settings and the way back to the lobby (M)", menu_pressed)
+
 	var spacer: Control = Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(spacer)
+	var hint_bar: PanelContainer = PanelContainer.new()
+	hint_bar.theme_type_variation = "BarPanel"
+	hint_bar.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	hint_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(hint_bar)
 	_hints = Label.new()
-	_hints.modulate = Color(1, 1, 1, 0.6)
-	box.add_child(_hints)
+	_hints.theme_type_variation = "CaptionLabel"
+	hint_bar.add_child(_hints)
 	show_flip(true)
 	show_highlights(true)
 
@@ -87,24 +105,26 @@ func show_message(text: String) -> void:
 
 
 func show_replay(index: int, total: int) -> void:
-	show_message("" if index < 0 else "Replay: move %d of %d    Left/Right: step    Esc: leave the replay" % [index, total])
+	show_message("" if index < 0 else "Replay, move %d of %d  ·  Left and Right arrows to step  ·  Esc to leave" % [index, total])
 
 
 func show_flip(enabled: bool) -> void:
-	_flip_button.text = "POV flip: %s (F)" % ("on" if enabled else "off")
+	_flip_button.text = "Flip: %s" % ("on" if enabled else "off")
 
 
 func show_highlights(enabled: bool) -> void:
 	_highlights_on = enabled
-	_hints.text = "Left-click: select / move    Right-drag: orbit    Wheel: zoom    H: highlights %s" \
+	_hints.text = "Click a piece, then a square  ·  Right-drag to orbit  ·  Scroll to zoom  ·  Highlights %s (H)" \
 			% ("on" if enabled else "off")
 
 
-func _add_button(parent: Control, text: String, pressed_signal: Signal) -> Button:
+func _add_button(parent: Control, text: String, tip: String, pressed_signal: Signal) -> Button:
 	var button: Button = Button.new()
 	button.text = text
+	button.tooltip_text = tip
+	button.theme_type_variation = "FlatButton"
 	button.focus_mode = Control.FOCUS_NONE # keep keyboard shortcuts for the board
-	button.custom_minimum_size = Vector2(0, 48)
+	button.custom_minimum_size = Vector2(0, ValtaflTheme.px(32))
 	button.pressed.connect(func() -> void: pressed_signal.emit())
 	parent.add_child(button)
 	return button

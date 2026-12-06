@@ -14,25 +14,24 @@ var _flip: CheckBox
 var _volume: HSlider
 var _music: HSlider
 var _lobby: Button
+var _panel: PanelContainer
+var _dim: ColorRect
 
 
 func _ready() -> void:
 	layer = 9 # above the lobby
 	visible = false
 	var dim: ColorRect = ColorRect.new()
-	dim.color = Color(0, 0, 0, 0.55)
+	_dim = dim
+	dim.color = ValtaflTheme.SCRIM
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(dim)
 	var center: CenterContainer = CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(center)
 	var panel: PanelContainer = PanelContainer.new()
-	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = Color(0.1, 0.08, 0.07, 0.96)
-	style.border_color = Color(0.86, 0.72, 0.45, 0.6)
-	style.set_border_width_all(2)
-	style.set_corner_radius_all(10)
-	panel.add_theme_stylebox_override("panel", style)
+	_panel = panel
+	panel.theme_type_variation = "ModalPanel"
 	center.add_child(panel)
 	var margin: MarginContainer = MarginContainer.new()
 	for side: String in ["left", "top", "right", "bottom"]:
@@ -43,8 +42,8 @@ func _ready() -> void:
 	margin.add_child(box)
 
 	var title: Label = Label.new()
-	title.text = "Valtafl"
-	title.add_theme_font_size_override("font_size", 40)
+	title.text = "Settings"
+	title.theme_type_variation = "TitleLabel"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
 
@@ -53,10 +52,10 @@ func _ready() -> void:
 	grid.add_theme_constant_override("h_separation", 18)
 	grid.add_theme_constant_override("v_separation", 10)
 	box.add_child(grid)
-	_highlights = _check(grid, "Move highlights (H)")
-	_flip = _check(grid, "POV flip in Pass & Play (F)")
-	_volume = _slider(grid, "Sound effects")
-	_music = _slider(grid, "Piano music")
+	_highlights = _check(grid, "Show move highlights", "Legal squares, captures, last move and check (H)")
+	_flip = _check(grid, "Turn the board after each move", "In two-player games, face the side to move (F)")
+	_volume = _slider(grid, "Sound effects", "Sound effects volume")
+	_music = _slider(grid, "Music", "Piano music volume")
 
 	var row: HBoxContainer = HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -66,7 +65,9 @@ func _ready() -> void:
 	_lobby.pressed.connect(func() -> void:
 		hide()
 		lobby_pressed.emit())
-	_button(row, "Close").pressed.connect(close)
+	var done: Button = _button(row, "Done")
+	done.theme_type_variation = "AccentButton"
+	done.pressed.connect(close)
 
 	_highlights.toggled.connect(func(on: bool) -> void:
 		settings.highlights = on
@@ -91,12 +92,14 @@ func open(store: SettingsStore, in_game: bool) -> void:
 	_music.set_value_no_signal(settings.music)
 	_lobby.visible = in_game
 	visible = true
+	UiMotion.pop_in(_panel, _dim)
 
 
 func close() -> void:
 	if visible:
-		hide()
-		closed.emit()
+		UiMotion.pop_out(_panel, _dim, func() -> void:
+			hide()
+			closed.emit())
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -105,22 +108,24 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
-func _slider(grid: GridContainer, text: String) -> HSlider:
+func _slider(grid: GridContainer, text: String, tip: String) -> HSlider:
 	_add_label(grid, text)
 	var slider: HSlider = HSlider.new()
 	slider.min_value = 0.0
 	slider.max_value = 1.0
 	slider.step = 0.05
 	slider.custom_minimum_size = Vector2(220, 0)
-	slider.focus_mode = Control.FOCUS_NONE
+	slider.tooltip_text = tip
+	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	grid.add_child(slider)
 	return slider
 
 
-func _check(grid: GridContainer, text: String) -> CheckBox:
+func _check(grid: GridContainer, text: String, tip: String) -> CheckBox:
 	_add_label(grid, text)
 	var check: CheckBox = CheckBox.new()
-	check.focus_mode = Control.FOCUS_NONE
+	check.tooltip_text = tip
+	check.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	grid.add_child(check)
 	return check
 
@@ -135,6 +140,5 @@ func _button(row: HBoxContainer, text: String) -> Button:
 	var button: Button = Button.new()
 	button.text = text
 	button.custom_minimum_size = Vector2(140, 44)
-	button.focus_mode = Control.FOCUS_NONE
 	row.add_child(button)
 	return button

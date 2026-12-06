@@ -26,6 +26,7 @@ func _ready() -> void:
 	_league = LeagueStore.load_from()
 	_build_environment()
 	_rig = CameraRig.new()
+	_rig.reduce_motion = UiMotion.reduced()
 	add_child(_rig)
 	_board = BoardView.new()
 	add_child(_board)
@@ -44,6 +45,11 @@ func _ready() -> void:
 	_music = Music.new()
 	add_child(_music)
 	_build_file_dialog()
+	var theme: Theme = ValtaflTheme.build()
+	for layer: CanvasLayer in [_hud, picker, _game_over, _lobby, _menu]:
+		for child: Node in layer.get_children():
+			if child is Control:
+				(child as Control).theme = theme
 	_engine = StockfishEngine.new()
 	add_child(_engine)
 	_engine_ok = _engine.start()
@@ -117,7 +123,10 @@ func _unhandled_input(event: InputEvent) -> void:
 func _show_lobby() -> void:
 	_leave_game()
 	_game_over.hide()
+	var was_open: bool = _lobby.visible
 	_lobby.open(_league, _engine_ok)
+	if not was_open:
+		UiMotion.fade_layer(_lobby, true)
 
 
 func _start_game(white: String, black: String) -> void:
@@ -155,7 +164,7 @@ func _watch_game(id: int) -> void:
 		_lobby.show_error("That game could not be replayed.")
 		return
 	_leave_game()
-	_lobby.hide()
+	UiMotion.fade_layer(_lobby, false)
 	_viewing_history = true
 	_board.engine_color = -1
 	_board.start_replay(pos)
@@ -163,7 +172,8 @@ func _watch_game(id: int) -> void:
 
 
 func _enter_game(pos: ChessPosition) -> void:
-	_lobby.hide()
+	var from_lobby: bool = _lobby.visible
+	UiMotion.fade_layer(_lobby, false)
 	_game_over.hide()
 	_engine.cancel()
 	var engine_side: int = _engine_side(_game)
@@ -174,6 +184,8 @@ func _enter_game(pos: ChessPosition) -> void:
 	if engine_side >= 0:
 		view_side = ChessPosition.BLACK if engine_side == ChessPosition.WHITE else ChessPosition.WHITE
 	_rig.face_side(view_side)
+	if from_lobby:
+		_rig.settle_in()
 	_on_board_state(_board.state)
 
 
@@ -242,13 +254,13 @@ func _on_move_landed(move: ChessMove) -> void:
 
 func _save_replay() -> void:
 	var paths: PackedStringArray = ReplayStore.save(_board.chess)
-	_hud.show_message("Saved %s and .json" % paths[0] if not paths.is_empty() else "Could not save the replay")
+	_hud.show_message("Saved %s, with a .json copy" % paths[0].get_file() if not paths.is_empty() else "The replay could not be saved. Check that the disk is writable.")
 
 
 func _load_replay(path: String) -> void:
 	var game: ChessPosition = ReplayStore.load_json(path)
 	if game == null:
-		_hud.show_message("Not a valid Valtafl replay: " + path.get_file())
+		_hud.show_message("%s is not a Valtafl replay." % path.get_file())
 		return
 	_leave_game()
 	_game_over.hide()
@@ -259,7 +271,7 @@ func _load_replay(path: String) -> void:
 
 func _on_board_state(state: BoardView.State) -> void:
 	if state == BoardView.State.ENGINE_THINKING:
-		_hud.show_message("Stockfish is thinking...")
+		_hud.show_message("Stockfish is thinking…")
 	elif state != BoardView.State.REPLAY:
 		_hud.show_message("" if _game.is_empty() else "%s (White)  vs  %s (Black)" % [_game["white"], _game["black"]])
 	if state == BoardView.State.GAME_OVER:
@@ -283,7 +295,7 @@ func _build_file_dialog() -> void:
 func _build_environment() -> void:
 	var env: Environment = Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.06, 0.07, 0.09)
+	env.background_color = ValtaflTheme.BG
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.55, 0.6, 0.72)
 	env.ambient_light_energy = 0.45
