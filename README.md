@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/media/demo.gif" alt="Valtafl demo: from the lobby into a pass-and-play game that ends in a four-move checkmate" width="800">
+  <img src="docs/media/demo.gif" alt="Valtafl demo: from the lobby into a pass-and-play game that ends in a four-move checkmate" width="720">
 </p>
 
 ---
