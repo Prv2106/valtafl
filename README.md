@@ -8,6 +8,10 @@
   A tactile, offline-first 3D chess game featuring Nordic-inspired totemic pieces, local pass-and-play with dynamic POV rotation, and an integrated Stockfish engine.
 </p>
 
+<p align="center">
+  <img src="docs/media/demo.gif" alt="Valtafl demo: from the lobby into a pass-and-play game that ends in a four-move checkmate" width="800">
+</p>
+
 ---
 
 ## Features
@@ -59,3 +63,9 @@ Exports also need the Godot 4.7.2 export templates (Editor > Manage Export Templ
 Without them the game still runs; only "vs AI" is disabled.
 
 See [PRD.md](PRD.md) for the roadmap and [AGENTS.md](AGENTS.md) for architecture rules.
+
+## License
+
+Valtafl is released under the [MIT License](LICENSE).
+
+The desktop builds bundle [Stockfish](https://stockfishchess.org/), a separate program that Valtafl starts and talks to over UCI. Stockfish is licensed under the GNU GPL v3: its licence text ships with every build (`Stockfish-Copying.txt` on macOS, `Copying.txt` on Windows), and its source code is available from the [official repository](https://github.com/official-stockfish/Stockfish). [GUT](https://github.com/bitwes/Gut), used for tests, is MIT-licensed.
