@@ -9,11 +9,13 @@ signal save_pressed
 signal load_pressed
 signal flip_pressed
 signal menu_pressed
+signal music_pressed
 
 var _status: Label
 var _message: Label
 var _hints: Label
 var _flip_button: Button
+var _music_button: Button
 var _rewind_button: Button
 var _forward_button: Button
 var _highlights_on: bool = true
@@ -59,6 +61,7 @@ func _ready() -> void:
 	_add_button(buttons, "Save", "Save this game as PGN and JSON (S)", save_pressed)
 	_add_button(buttons, "Load", "Open a saved replay (L)", load_pressed)
 	_add_button(buttons, "New game", "Start again with the same players (N)", new_game_pressed)
+	_music_button = _add_button(buttons, "", "Turn the piano music on or off", music_pressed)
 	_add_button(buttons, "Menu", "Settings and the way back to the lobby (M)", menu_pressed)
 
 	var spacer: Control = Control.new()
@@ -110,6 +113,10 @@ func show_replay(index: int, total: int) -> void:
 
 func show_flip(enabled: bool) -> void:
 	_flip_button.text = "Flip: %s" % ("on" if enabled else "off")
+
+
+func show_music(on: bool) -> void:
+	_music_button.text = "Music: %s" % ("on" if on else "off")
 
 
 func show_highlights(enabled: bool) -> void:

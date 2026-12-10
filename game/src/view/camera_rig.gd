@@ -15,7 +15,7 @@ const FLIP_TIME: float = 0.6
 
 var yaw: float = 0.0 # 0 = White's side (+Z)
 var pitch: float = deg_to_rad(52.0)
-var distance: float = 11.5
+var distance: float = 14.0 # far enough to see the whole board and its border
 var camera: Camera3D
 var reduce_motion: bool = false ## set by the UI from the system preference: flips snap
 

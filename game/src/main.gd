@@ -2,6 +2,8 @@ extends Node3D
 ## Composition root: builds the environment and wires the lobby, view, camera, engine, sound and UI.
 ## Owns the current game record and autosaves it to the league after every change.
 
+const LOBBY_CAMERA_SHIFT: float = -4.9 ## world units: puts the board right of the lobby panels
+
 var _rig: CameraRig
 var _board: BoardView
 var _hud: Hud
@@ -10,6 +12,8 @@ var _menu: SettingsPanel
 var _lobby: Lobby
 var _sfx: Sfx
 var _music: Music
+var _music_fade: Tween
+
 var _file_dialog: FileDialog
 var _engine: StockfishEngine
 var _engine_ok: bool = false
@@ -75,6 +79,7 @@ func _ready() -> void:
 	_hud.load_pressed.connect(_file_dialog.popup_centered_ratio.bind(0.6))
 	_hud.flip_pressed.connect(_board.toggle_flip)
 	_hud.forward_pressed.connect(_board.forward)
+	_hud.music_pressed.connect(_toggle_music)
 	_hud.menu_pressed.connect(func() -> void: _menu.open(_settings, true))
 	_board.highlights_toggled.connect(func(on: bool) -> void: _remember(func() -> void: _settings.highlights = on))
 	_board.flip_toggled.connect(func(on: bool) -> void: _remember(func() -> void: _settings.flip = on))
@@ -84,12 +89,19 @@ func _ready() -> void:
 	_lobby.resume_requested.connect(_resume_game)
 	_lobby.replay_requested.connect(_watch_game)
 	_lobby.settings_requested.connect(func() -> void: _menu.open(_settings, false))
+	_lobby.music_toggled.connect(_toggle_music)
 	_lobby.quit_requested.connect(func() -> void: get_tree().quit())
 	for panel: CanvasLayer in [_menu, _lobby]:
 		panel.visibility_changed.connect(_update_input)
 
 	_apply_settings()
 	_show_lobby()
+	var splash: Splash = Splash.new()
+	splash.landing.connect(func() -> void:
+		splash.target = _lobby.logo_rect()
+		_lobby.reveal()
+		_rig.settle_in())
+	add_child(splash)
 
 
 func _process(_delta: float) -> void:
@@ -127,6 +139,7 @@ func _show_lobby() -> void:
 	_lobby.open(_league, _engine_ok)
 	if not was_open:
 		UiMotion.fade_layer(_lobby, true)
+		_frame_board(true)
 
 
 func _start_game(white: String, black: String) -> void:
@@ -165,6 +178,7 @@ func _watch_game(id: int) -> void:
 		return
 	_leave_game()
 	UiMotion.fade_layer(_lobby, false)
+	_frame_board(false)
 	_viewing_history = true
 	_board.engine_color = -1
 	_board.start_replay(pos)
@@ -174,6 +188,7 @@ func _watch_game(id: int) -> void:
 func _enter_game(pos: ChessPosition) -> void:
 	var from_lobby: bool = _lobby.visible
 	UiMotion.fade_layer(_lobby, false)
+	_frame_board(false)
 	_game_over.hide()
 	_engine.cancel()
 	var engine_side: int = _engine_side(_game)
@@ -187,6 +202,15 @@ func _enter_game(pos: ChessPosition) -> void:
 	if from_lobby:
 		_rig.settle_in()
 	_on_board_state(_board.state)
+
+
+## Behind the lobby the board slides to the free space right of the menu; in a game it is centred.
+func _frame_board(for_lobby: bool) -> void:
+	var offset: float = LOBBY_CAMERA_SHIFT if for_lobby else 0.0
+	if UiMotion.reduced() or not is_node_ready():
+		_rig.camera.h_offset = offset
+		return
+	create_tween().tween_property(_rig.camera, "h_offset", offset, 0.9).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_IN_OUT)
 
 
 ## Closes the current record; a game abandoned before its first move is dropped.
@@ -226,8 +250,32 @@ func _apply_settings() -> void:
 	_board.set_highlights_enabled(_settings.highlights)
 	_board.set_flip_enabled(_settings.flip)
 	_sfx.volume = _settings.volume
-	_music.volume = _settings.music
+	_set_music_volume(0.0 if _music_fade == null else _music_volume())
+	if _music_fade == null and not UiMotion.reduced(): # first start: the piano fades in instead of starting at full volume
+		_music_fade = create_tween()
+		_music_fade.tween_method(_set_music_volume, 0.0, _music_volume(), 4.0).set_delay(1.0)
+	elif _music_fade == null:
+		_set_music_volume(_music_volume())
+	elif _music_fade.is_running():
+		_music_fade.kill()
+		_set_music_volume(_music_volume())
+	_hud.show_music(_settings.music_on)
+	_lobby.show_music(_settings.music_on)
 	_settings.save()
+
+
+## The slider is linear; squaring it follows loudness better and keeps the default quiet.
+func _music_volume() -> float:
+	return _settings.music * _settings.music if _settings.music_on else 0.0
+
+
+func _set_music_volume(v: float) -> void:
+	_music.volume = v
+
+
+func _toggle_music() -> void:
+	_settings.music_on = not _settings.music_on
+	_apply_settings()
 
 
 func _remember(change: Callable) -> void:

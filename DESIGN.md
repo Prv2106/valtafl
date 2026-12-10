@@ -47,6 +47,10 @@ Board materials keep their current wood/bone values; only the background and the
 - Radius: 6 for buttons and inputs, 10 for panels. Nothing fully rounded.
 - Elevation is shown by surface colour step plus a 1 px `line` border. One soft shadow (8 px, 40 % black) only on modal panels. No glows.
 
+## Lobby
+
+The menu sits over the live board: a glass rail on the left (New game, Games, Players, Leaderboard, then Music, Settings, Quit) and one glass page beside it; the camera shifts so the board fills the free space on the right. Lists put their actions on every row (Resume, Watch replay, Discard with a second confirming press) instead of select-then-press.
+
 ## Iconography
 
 None for now. Text buttons only; the board itself is the visual. If icons are added later: one stroked set, 1.5 px, used only where they replace words (undo/redo arrows), never decorative.
@@ -59,7 +63,7 @@ None for now. Text buttons only; the board itself is the visual. If icons are ad
 - Buttons: colour change on hover and press (theme styleboxes), nothing that loops.
 - Every tween is interruptible (kill the previous one before starting).
 - The macOS "Reduce motion" accessibility setting (read once at start, `UiMotion.reduced()`) turns transitions into instant changes and snaps the camera flip. Windows exposes no equivalent to Godot.
-- One signature moment: when the lobby closes, the camera settles onto the board.
+- Signature moments: at launch the logo flickers on like a lamp and glides into its place in the menu rail while the camera settles; when the lobby closes, the camera settles onto the board.
 
 ## Do / don't
 
@@ -71,7 +75,7 @@ None for now. Text buttons only; the board itself is the visual. If icons are ad
 
 **Don't**
 - Gradients, glows, gradient text, emoji, "New" badges, pulsing or looping effects.
-- Translucent panels directly over the pieces without a scrim.
+- Translucent panels over the board without blur. The lobby's glass panels (`GlassPanel` + `ValtaflTheme.glass_material()`) blur and tint what is behind them, and turn opaque with macOS Reduce transparency.
 - Text over the board without a backing surface.
 - Hard-coded `Color(...)` in UI files.
 

@@ -16,11 +16,13 @@ func test_settings_round_trip_and_defaults() -> void:
 	s.highlights = false
 	s.volume = 0.25
 	s.music = 0.0
+	s.music_on = false
 	assert_true(s.save(PATH))
 	var back: SettingsStore = SettingsStore.load_from(PATH)
 	assert_false(back.highlights)
 	assert_almost_eq(back.volume, 0.25, 0.001)
 	assert_eq(back.music, 0.0)
+	assert_false(back.music_on)
 
 
 func test_settings_clamp_bad_values() -> void:

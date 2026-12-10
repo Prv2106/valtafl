@@ -16,12 +16,33 @@ const ACCENT_HOVER: Color = Color("#E0B670")
 const ACCENT_TEXT: Color = Color("#1B1510")
 const DANGER: Color = Color("#D9644A")
 const SCRIM: Color = Color(0, 0, 0, 0.6)
+const GLASS_ALPHA: float = 0.74 ## tint of the glass panels over the blurred board
 
 const SCALE: float = 1.4 ## matches gui/theme/default_theme_scale, which a custom theme does not get
 const DISPLAY: int = 40
 const TITLE: int = 28
 const BODY: int = 18
 const CAPTION: int = 15
+
+
+const GLASS_SHADER: String = """
+shader_type canvas_item;
+uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;
+uniform float tint_alpha = 0.74;
+void fragment() {
+	vec2 o = SCREEN_PIXEL_SIZE * 10.0;
+	vec3 b = textureLod(screen_tex, SCREEN_UV, 4.0).rgb * 0.36;
+	b += textureLod(screen_tex, SCREEN_UV + vec2(o.x, o.y), 4.0).rgb * 0.16;
+	b += textureLod(screen_tex, SCREEN_UV + vec2(-o.x, o.y), 4.0).rgb * 0.16;
+	b += textureLod(screen_tex, SCREEN_UV + vec2(o.x, -o.y), 4.0).rgb * 0.16;
+	b += textureLod(screen_tex, SCREEN_UV + vec2(-o.x, -o.y), 4.0).rgb * 0.16;
+	float cover = clamp(COLOR.a / tint_alpha, 0.0, 1.0);
+	COLOR = vec4(mix(b, COLOR.rgb, clamp(COLOR.a, 0.0, 1.0)), cover);
+}
+"""
+
+static var _glass: ShaderMaterial
+static var _no_glass: int = -1
 
 
 static func px(value: float) -> int:
@@ -107,11 +128,55 @@ static func build() -> Theme:
 	t.set_stylebox("panel", "PopupMenu", _box(SURFACE_RAISED, LINE, 6, 8))
 	t.set_stylebox("hover", "PopupMenu", _box(SURFACE_HOVER, Color(0, 0, 0, 0), 4, 8))
 	t.set_color("font_hover_color", "PopupMenu", TEXT)
+	# Lobby: glass rail and pages over the board, navigation items, list rows.
+	t.set_type_variation("GlassPanel", "PanelContainer")
+	t.set_stylebox("panel", "GlassPanel", _box(Color(SURFACE, GLASS_ALPHA), LINE, 14, 24))
+	t.set_type_variation("RowPanel", "PanelContainer")
+	t.set_stylebox("panel", "RowPanel", _box(Color(SURFACE_RAISED, 0.6), Color(0, 0, 0, 0), 10, 16))
+	_variation_label(t, "BrandLabel", TITLE, ACCENT)
+	t.set_type_variation("NavButton", "Button")
+	var nav_on: StyleBoxFlat = _box(SURFACE_RAISED, Color(0, 0, 0, 0), 8, 16)
+	nav_on.border_color = ACCENT
+	nav_on.border_width_left = 3
+	for state: String in ["normal", "disabled"]:
+		t.set_stylebox(state, "NavButton", _box(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 8, 16))
+	t.set_stylebox("hover", "NavButton", _box(Color(SURFACE_HOVER, 0.7), Color(0, 0, 0, 0), 8, 16))
+	t.set_stylebox("pressed", "NavButton", nav_on)
+	t.set_stylebox("hover_pressed", "NavButton", nav_on)
+	t.set_stylebox("focus", "NavButton", _focus())
+	t.set_color("font_color", "NavButton", TEXT_MUTED)
+	for state: String in ["font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
+		t.set_color(state, "NavButton", TEXT)
+	t.set_type_variation("DangerButton", "Button")
+	_button_styles(t, "DangerButton", DANGER, DANGER.lightened(0.1), DANGER)
+	for state: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		t.set_color(state, "DangerButton", ACCENT_TEXT)
+
 	t.set_stylebox("slider", "HSlider", _box(SURFACE_RAISED, LINE, 4, 2))
 	t.set_stylebox("grabber_area", "HSlider", _box(ACCENT, ACCENT, 4, 2))
 	t.set_stylebox("grabber_area_highlight", "HSlider", _box(ACCENT_HOVER, ACCENT_HOVER, 4, 2))
 	t.set_stylebox("focus", "HSlider", _focus())
 	return t
+
+
+## Frosted glass for a GlassPanel: blurs what is behind it and tints it with the panel colour.
+## Returns null when the system asks for less transparency (macOS Reduce transparency).
+static func glass_material() -> ShaderMaterial:
+	if _no_glass < 0:
+		var out: Array = []
+		_no_glass = 0
+		if OS.get_name() == "macOS" \
+				and OS.execute("defaults", ["read", "com.apple.universalaccess", "reduceTransparency"], out) == 0:
+			_no_glass = 1 if str(out[0]).strip_edges() == "1" else 0
+	if _no_glass == 1:
+		return null
+	if _glass == null:
+		var shader: Shader = Shader.new()
+		shader.code = GLASS_SHADER
+		_glass = ShaderMaterial.new()
+		_glass.shader = shader
+		_glass.set_shader_parameter("tint_alpha", GLASS_ALPHA)
+	return _glass
 
 
 static func _variation_label(t: Theme, name: String, size: int, color: Color) -> void:

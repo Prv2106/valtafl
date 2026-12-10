@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="game/assets/branding/logo.png" alt="Valtafl logo" width="240">
+  <img src="docs/media/logo.png" alt="Valtafl logo" width="240">
 </p>
 
 <h1 align="center">Valtafl</h1>
@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/media/demo.gif" alt="Valtafl demo: from the lobby into a pass-and-play game that ends in a four-move checkmate" width="720">
+  <img src="docs/media/demo.gif" alt="Valtafl demo: the opening logo lands in the menu, then a pass-and-play game ends in a four-move checkmate" width="720">
 </p>
 
 ---
